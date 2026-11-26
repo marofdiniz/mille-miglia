@@ -1,12 +1,17 @@
 name: Cobrança automática
 on:
-  # Desligado até a integração com o C6 ficar pronta. Para ligar, tirar o # das duas linhas abaixo.
+  # Horário automático DESLIGADO até a Marô confirmar. Para ligar, tirar o # das duas linhas abaixo.
   # schedule:
   #   - cron: "15 10,13,16,19,22 * * *"   # 7h15 a 19h15 (Brasília)
   workflow_dispatch:
     inputs:
+      ambiente:
+        description: "Ambiente do C6"
+        type: choice
+        options: [producao, sandbox]
+        default: producao
       dry_run:
-        description: "Só simular (não gera nem cancela nada)"
+        description: "Só simular (não gera nem cancela nada). Desmarcado em produção = boleto de verdade!"
         type: boolean
         default: true
 concurrency: cobranca
@@ -22,7 +27,8 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           EMPRESAS: "Explorer=c6,Mille Miglia=c6"
-          C6_AMBIENTE: sandbox   # trocar para producao depois da homologação no C6
+          # Rodada automática (horário) sempre em produção; manual escolhe no botão.
+          C6_AMBIENTE: ${{ github.event_name == 'workflow_dispatch' && inputs.ambiente || 'producao' }}
           C6_EXPLORER_CLIENT_ID: ${{ secrets.C6_EXPLORER_CLIENT_ID }}
           C6_EXPLORER_CLIENT_SECRET: ${{ secrets.C6_EXPLORER_CLIENT_SECRET }}
           C6_EXPLORER_CERT: ${{ secrets.C6_EXPLORER_CERT }}
@@ -33,8 +39,18 @@ jobs:
           C6_MILLE_MIGLIA_CERT: ${{ secrets.C6_MILLE_MIGLIA_CERT }}
           C6_MILLE_MIGLIA_KEY: ${{ secrets.C6_MILLE_MIGLIA_KEY }}
           C6_MILLE_MIGLIA_PIX_CHAVE: ${{ secrets.C6_MILLE_MIGLIA_PIX_CHAVE }}
+          C6_PROD_EXPLORER_CLIENT_ID: ${{ secrets.C6_PROD_EXPLORER_CLIENT_ID }}
+          C6_PROD_EXPLORER_CLIENT_SECRET: ${{ secrets.C6_PROD_EXPLORER_CLIENT_SECRET }}
+          C6_PROD_EXPLORER_CERT: ${{ secrets.C6_PROD_EXPLORER_CERT }}
+          C6_PROD_EXPLORER_KEY: ${{ secrets.C6_PROD_EXPLORER_KEY }}
+          C6_PROD_EXPLORER_PIX_CHAVE: ${{ secrets.C6_PROD_EXPLORER_PIX_CHAVE }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_ID: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_ID }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_SECRET: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_SECRET }}
+          C6_PROD_MILLE_MIGLIA_CERT: ${{ secrets.C6_PROD_MILLE_MIGLIA_CERT }}
+          C6_PROD_MILLE_MIGLIA_KEY: ${{ secrets.C6_PROD_MILLE_MIGLIA_KEY }}
+          C6_PROD_MILLE_MIGLIA_PIX_CHAVE: ${{ secrets.C6_PROD_MILLE_MIGLIA_PIX_CHAVE }}
           DIAS_ANTES: "10"
           MULTA_PERCENTUAL: "2"
           JUROS_MES_PERCENTUAL: "1"
-          # Simulação até a homologação no C6 (testar boleto com o workflow "Testar conexão com o C6").
-          DRY_RUN: "1"
+          # Manual: segue o "Só simular". Automático (quando o horário for ligado): de verdade.
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
