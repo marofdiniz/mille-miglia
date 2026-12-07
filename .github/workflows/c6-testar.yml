@@ -24,9 +24,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node c6-testar.js
-        if: ${{ !inputs.homologacao }}
+        if: ${{ !inputs.homologacao || inputs.ambiente == 'producao' }}
         env:
-          EMPRESAS: "Explorer,Mille Miglia"
+          EMPRESAS: "Explorer,Mille Miglia,Overseas"
           C6_AMBIENTE: ${{ inputs.ambiente }}
           BOLETO_TESTE: ${{ inputs.boleto_teste && '1' || '0' }}
           C6_EXPLORER_CLIENT_ID: ${{ secrets.C6_EXPLORER_CLIENT_ID }}
@@ -39,8 +39,28 @@ jobs:
           C6_MILLE_MIGLIA_CERT: ${{ secrets.C6_MILLE_MIGLIA_CERT }}
           C6_MILLE_MIGLIA_KEY: ${{ secrets.C6_MILLE_MIGLIA_KEY }}
           C6_MILLE_MIGLIA_PIX_CHAVE: ${{ secrets.C6_MILLE_MIGLIA_PIX_CHAVE }}
+          C6_OVERSEAS_CLIENT_ID: ${{ secrets.C6_OVERSEAS_CLIENT_ID }}
+          C6_OVERSEAS_CLIENT_SECRET: ${{ secrets.C6_OVERSEAS_CLIENT_SECRET }}
+          C6_OVERSEAS_CERT: ${{ secrets.C6_OVERSEAS_CERT }}
+          C6_OVERSEAS_KEY: ${{ secrets.C6_OVERSEAS_KEY }}
+          C6_OVERSEAS_PIX_CHAVE: ${{ secrets.C6_OVERSEAS_PIX_CHAVE }}
+          C6_PROD_EXPLORER_CLIENT_ID: ${{ secrets.C6_PROD_EXPLORER_CLIENT_ID }}
+          C6_PROD_EXPLORER_CLIENT_SECRET: ${{ secrets.C6_PROD_EXPLORER_CLIENT_SECRET }}
+          C6_PROD_EXPLORER_CERT: ${{ secrets.C6_PROD_EXPLORER_CERT }}
+          C6_PROD_EXPLORER_KEY: ${{ secrets.C6_PROD_EXPLORER_KEY }}
+          C6_PROD_EXPLORER_PIX_CHAVE: ${{ secrets.C6_PROD_EXPLORER_PIX_CHAVE }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_ID: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_ID }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_SECRET: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_SECRET }}
+          C6_PROD_MILLE_MIGLIA_CERT: ${{ secrets.C6_PROD_MILLE_MIGLIA_CERT }}
+          C6_PROD_MILLE_MIGLIA_KEY: ${{ secrets.C6_PROD_MILLE_MIGLIA_KEY }}
+          C6_PROD_MILLE_MIGLIA_PIX_CHAVE: ${{ secrets.C6_PROD_MILLE_MIGLIA_PIX_CHAVE }}
+          C6_PROD_OVERSEAS_CLIENT_ID: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_ID }}
+          C6_PROD_OVERSEAS_CLIENT_SECRET: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_SECRET }}
+          C6_PROD_OVERSEAS_CERT: ${{ secrets.C6_PROD_OVERSEAS_CERT }}
+          C6_PROD_OVERSEAS_KEY: ${{ secrets.C6_PROD_OVERSEAS_KEY }}
+          C6_PROD_OVERSEAS_PIX_CHAVE: ${{ secrets.C6_PROD_OVERSEAS_PIX_CHAVE }}
       - run: node c6-homologacao.js
-        if: ${{ inputs.homologacao }}
+        if: ${{ inputs.homologacao && inputs.ambiente == 'sandbox' }}
         env:
           EMPRESAS: "Explorer,Mille Miglia"
           C6_AMBIENTE: ${{ inputs.ambiente }}

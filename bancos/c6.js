@@ -7,8 +7,11 @@
 // empresa tem as suas credenciais (segredos do GitHub, nome da empresa em maiúsculas):
 //   C6_<EMPRESA>_CLIENT_ID, C6_<EMPRESA>_CLIENT_SECRET, C6_<EMPRESA>_CERT, C6_<EMPRESA>_KEY
 //   C6_<EMPRESA>_PIX_CHAVE  (opcional) chave Pix ALEATÓRIA da empresa no C6; sem ela o boleto sai sem QR Code
-//   (ex.: C6_EXPLORER_CLIENT_ID, C6_MILLE_MIGLIA_PIX_CHAVE)
+//   (ex.: C6_EXPLORER_CLIENT_ID, C6_MILLE_MIGLIA_PIX_CHAVE, C6_OVERSEAS_KEY)
 // C6_AMBIENTE=producao troca para produção; sem isso, usa o sandbox.
+// Produção usa credenciais separadas (geradas no Web Banking do C6 › Integrações via API), com PROD no nome:
+//   C6_PROD_<EMPRESA>_CLIENT_ID, _CLIENT_SECRET, _CERT, _KEY, _PIX_CHAVE  (ex.: C6_PROD_EXPLORER_CLIENT_ID, C6_PROD_OVERSEAS_CLIENT_ID)
+// Assim uma chave do sandbox nunca é usada em produção, nem o contrário.
 // NOTIFICAR_EMAIL=1 pede ao C6 para mandar o boleto por e-mail ao inquilino (se tiver e-mail).
 
 const https = require("node:https");
@@ -16,12 +19,12 @@ const https = require("node:https");
 const HOSTS = { sandbox: "baas-api-sandbox.c6bank.info", producao: "baas-api.c6bank.info" };
 const ambiente = (env = process.env) => (String(env.C6_AMBIENTE || "sandbox").toLowerCase().startsWith("prod") ? "producao" : "sandbox");
 
-const chaveEmpresa = empresa => "C6_" + String(empresa).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "_");
+const chaveEmpresa = (empresa, amb = "sandbox") => (amb === "producao" ? "C6_PROD_" : "C6_") + String(empresa).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "_");
 const CAMPOS = ["CLIENT_ID", "CLIENT_SECRET", "CERT", "KEY"];
 
 // Credenciais da empresa (todas as quatro são obrigatórias).
 function credenciais(empresa, env = process.env) {
-  const pre = chaveEmpresa(empresa);
+  const pre = chaveEmpresa(empresa, ambiente(env));
   const cred = Object.fromEntries(CAMPOS.map(k => [k, env[`${pre}_${k}`]]));
   const faltam = CAMPOS.filter(k => !cred[k]).map(k => `${pre}_${k}`);
   if (faltam.length) return { faltam };

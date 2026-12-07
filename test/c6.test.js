@@ -14,6 +14,14 @@ test("credenciais por empresa, avisando o que falta", () => {
   assert.deepStrictEqual(credenciais("Explorer", { ...quatro("C6_EXPLORER"), C6_EXPLORER_KEY: "" }).faltam, ["C6_EXPLORER_KEY"]);
   assert.strictEqual(credenciais("Explorer", { ...quatro("C6_EXPLORER"), C6_EXPLORER_PIX_CHAVE: " abc " }).PIX_CHAVE, "abc");
 });
+test("produção usa só as credenciais C6_PROD_*", () => {
+  const env = { ...quatro("C6_EXPLORER"), C6_AMBIENTE: "producao" };
+  assert.deepStrictEqual(credenciais("Explorer", env).faltam,
+    ["C6_PROD_EXPLORER_CLIENT_ID", "C6_PROD_EXPLORER_CLIENT_SECRET", "C6_PROD_EXPLORER_CERT", "C6_PROD_EXPLORER_KEY"]);
+  const ok = credenciais("Mille Miglia", { ...env, ...quatro("C6_PROD_MILLE_MIGLIA"), C6_PROD_MILLE_MIGLIA_PIX_CHAVE: "p", C6_MILLE_MIGLIA_PIX_CHAVE: "s" });
+  assert.strictEqual(ok.origem, "C6_PROD_MILLE_MIGLIA");
+  assert.strictEqual(ok.PIX_CHAVE, "p");
+});
 test("pem recompõe certificado colado numa linha só", () => {
   const out = pem(`-----BEGIN CERTIFICATE----- ${"A".repeat(100)} -----END CERTIFICATE-----`);
   assert.strictEqual(out, `-----BEGIN CERTIFICATE-----\n${"A".repeat(64)}\n${"A".repeat(36)}\n-----END CERTIFICATE-----\n`);
@@ -85,4 +93,9 @@ test("simulação não exige segredos", async () => {
 test("cancelamento recusado com 422 fica para depois", async () => {
   const api = { ambiente: "sandbox", pixChave: "", async chamar() { return { status: 422, json: { detail: "Título com pendência(s)" } }; } };
   assert.deepStrictEqual(await criar("Explorer", { api, env: {} }).cancelar({ bancoId: "X" }), { cancelado: false, motivo: "Título com pendência(s)" });
+});
+
+test("Overseas usa C6_OVERSEAS_* e C6_PROD_OVERSEAS_*", () => {
+  assert.strictEqual(credenciais("Overseas", quatro("C6_OVERSEAS")).origem, "C6_OVERSEAS");
+  assert.strictEqual(credenciais("Overseas", { ...quatro("C6_PROD_OVERSEAS"), C6_AMBIENTE: "producao" }).origem, "C6_PROD_OVERSEAS");
 });

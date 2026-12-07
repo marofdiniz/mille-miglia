@@ -3,14 +3,20 @@
 // da chave e consulta o extrato dos últimos 7 dias, só para ver se a chamada passa.
 // Com BOLETO_TESTE=1 (só no sandbox), também emite um boleto de R$ 10, consulta e cancela.
 // Nunca imprime segredo nem token.
-//   EMPRESAS="Explorer,Mille Miglia"  C6_AMBIENTE=sandbox|producao
-const { cliente, criar } = require("./bancos/c6.js");
+// Empresa sem nenhuma credencial no ambiente escolhido é pulada (aviso), não conta como falha.
+//   EMPRESAS="Explorer,Mille Miglia,Overseas"  C6_AMBIENTE=sandbox|producao
+const { cliente, criar, credenciais } = require("./bancos/c6.js");
 
 const ymd = d => d.toISOString().slice(0, 10);
 
 async function testar(empresa) {
   console.log(`\n== ${empresa} ==`);
   let c;
+  const cred = credenciais(empresa);
+  if (cred.faltam && cred.faltam.length === 4) {
+    console.log(`  – Sem credenciais neste ambiente (${cred.faltam[0].replace(/_CLIENT_ID$/, "")}_*): pulei.`);
+    return null;
+  }
   try { c = cliente(empresa); }
   catch (e) { console.log(`  ✗ ${e.message}`); return false; }
   console.log(`  Ambiente: ${c.ambiente} (${c.host}) · credenciais: ${c.origem}_*`);
@@ -54,9 +60,13 @@ async function testar(empresa) {
 
 async function main() {
   const empresas = String(process.env.EMPRESAS || "Explorer,Mille Miglia").split(",").map(s => s.trim()).filter(Boolean);
-  let ok = true;
-  for (const e of empresas) ok = (await testar(e)) && ok;
-  console.log(ok ? "\nTudo certo." : "\nAlguma empresa falhou (veja acima).");
+  let ok = true, testadas = 0;
+  for (const e of empresas) {
+    const r = await testar(e);
+    if (r !== null) { testadas++; ok = r && ok; }
+  }
+  if (!testadas) { console.log("\nNenhuma empresa tem credenciais neste ambiente."); process.exit(1); }
+  console.log(ok ? "\nTudo certo (empresas com credenciais)." : "\nAlguma empresa falhou (veja acima).");
   if (!ok) process.exit(1);
 }
 main().catch(e => { console.error(e.message || e); process.exit(1); });

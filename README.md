@@ -77,3 +77,20 @@ Para reenviar um mês: Run workflow, tipo "mensal", mês e ano.
 ## Testes
 
 `npm test`
+
+## Cobrança automática no C6 (boleto com Pix)
+
+Homologação do C6 aprovada (BolePIX). Produção usa credenciais **separadas** das do sandbox.
+
+1. O responsável pela conta (manager) de cada empresa entra no Web Banking do C6 › menu (três pontinhos) ›
+   **Integrações via API** › escolhe o parceiro, dá uma descrição, marca o produto **BolePIX** e gera as credenciais
+   e o certificado.
+2. Em GitHub › Settings › Secrets and variables › Actions, criar (ex. para a Explorer; para a Mille Miglia troque
+   `EXPLORER` por `MILLE_MIGLIA`, para a Overseas por `OVERSEAS`):
+   `C6_PROD_EXPLORER_CLIENT_ID`, `C6_PROD_EXPLORER_CLIENT_SECRET`, `C6_PROD_EXPLORER_CERT` (conteúdo do .crt/.pem),
+   `C6_PROD_EXPLORER_KEY` (conteúdo do .key) e `C6_PROD_EXPLORER_PIX_CHAVE` (chave Pix aleatória da empresa no C6).
+3. Actions › **Testar conexão com o C6** › Run workflow com ambiente `producao` (só faz login e lê o extrato, não gera boleto).
+4. Actions › **Cobrança automática** › Run workflow com "Só simular" marcado, para ver o que seria gerado.
+5. Para valer: rodar sem "Só simular" e, depois, ligar o horário automático em `.github/workflows/cobranca.yml`.
+
+Os segredos `C6_<EMPRESA>_*` (sem PROD) continuam sendo os do sandbox.

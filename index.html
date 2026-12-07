@@ -440,6 +440,7 @@ function totalDocsImovel(imovelId) {
 }
 
 const STORAGE_PASTA = "millemiglia"; // pasta raiz no Storage
+const EMPRESAS_CONHECIDAS = ["Explorer", "Mille Miglia", "Overseas"]; // sugestões no campo Empresa (cobrança C6)
 
 // Categorias de documentos por imóvel
 const CATEGORIAS_DOC = [
@@ -1955,7 +1956,7 @@ function renderModalImovel() {
           </select>`)}
         </div>
         ${field('Empresa dona do imóvel', `<input id="im-empresa" class="input" list="lista-empresas" placeholder="Ex.: Explorer" value="${escapeHtml(im.empresa || '')}"/>
-          <datalist id="lista-empresas">${[...new Set(state.imoveis.map(i => i.empresa).filter(Boolean))].map(e => `<option value="${escapeHtml(e)}">`).join('')}</datalist>`)}
+          <datalist id="lista-empresas">${[...new Set([...EMPRESAS_CONHECIDAS, ...state.imoveis.map(i => i.empresa).filter(Boolean)])].map(e => `<option value="${escapeHtml(e)}">`).join('')}</datalist>`)}
         <div class="rounded-lg p-4 space-y-3" style="background:#f5f1e8;border:1px solid #e8dfc9">
           <label class="flex items-center gap-2 text-sm font-semibold" style="color:#1a3a2a">
             <input id="im-cobranca" type="checkbox" ${im.cobranca_auto ? 'checked' : ''}/> 💳 Cobrança automática do aluguel (boleto + Pix pela conta da empresa)
@@ -3030,7 +3031,7 @@ function renderModalContrato() {
         <datalist id="ct-pessoas">${nomes()}</datalist>
         <div class="grid grid-cols-2 gap-4">
           ${field('Imóvel', `<select id="ct-imovel" class="input"><option value="">—</option>${imoveis}${c.imovel && !state.imoveis.some(i => i.nome === c.imovel) ? `<option selected>${escapeHtml(c.imovel)}</option>` : ''}</select>`)}
-          ${field('Empresa (de quem é o caixa)', `<input id="ct-empresa" class="input" list="lista-empresas-ct" value="${v('empresa')}"/><datalist id="lista-empresas-ct">${[...new Set(state.imoveis.map(i => i.empresa).filter(Boolean))].map(e => `<option value="${escapeHtml(e)}">`).join('')}</datalist>`)}
+          ${field('Empresa (de quem é o caixa)', `<input id="ct-empresa" class="input" list="lista-empresas-ct" value="${v('empresa')}"/><datalist id="lista-empresas-ct">${[...new Set([...EMPRESAS_CONHECIDAS, ...state.imoveis.map(i => i.empresa).filter(Boolean)])].map(e => `<option value="${escapeHtml(e)}">`).join('')}</datalist>`)}
         </div>
         ${field(loc ? 'Inquilino' : 'Comprador', `<input id="ct-cliente" class="input" list="ct-pessoas" value="${escapeHtml(c.cliente_nome || nomePessoa(c.cliente_id))}" placeholder="Digite o nome (se for novo, o cadastro é criado)"/>`)}
         ${loc ? `
