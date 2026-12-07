@@ -38,3 +38,10 @@ test("dia 31 em fevereiro e receita do pagamento", () => {
   const r = receitaDoPagamento({ id: "p1_2026-11", imovel: "Paulista", mes: 11, ano: 2026, valor: 4000 }, { valorPago: 4080, pagoEm: "2026-11-12" });
   assert.deepStrictEqual(r, { imovel: "Paulista", mes: 11, ano: 2026, valor: 4080, recebido_em: "2026-11-12", origem: "cobranca", cobranca_id: "p1_2026-11" });
 });
+
+test("empresa do imóvel casa sem diferença de maiúsculas e espaços", () => {
+  const im = { id: "o1", nome: "Imóvel Overseas", ...ok, empresa: " overseas " };
+  const p = planejar({ ...base, hoje: "2026-11-04", imoveis: [im], empresas: { Overseas: "c6" } });
+  assert.strictEqual(p.criar.length, 1, JSON.stringify(p));
+  assert.strictEqual(p.pulados.length, 0);
+});

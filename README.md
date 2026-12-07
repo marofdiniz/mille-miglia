@@ -86,7 +86,7 @@ Homologação do C6 aprovada (BolePIX). Produção usa credenciais **separadas**
    **Integrações via API** › escolhe o parceiro, dá uma descrição, marca o produto **BolePIX** e gera as credenciais
    e o certificado.
 2. Em GitHub › Settings › Secrets and variables › Actions, criar (ex. para a Explorer; para a Mille Miglia troque
-   `EXPLORER` por `MILLE_MIGLIA`):
+   `EXPLORER` por `MILLE_MIGLIA`, para a Overseas por `OVERSEAS`):
    `C6_PROD_EXPLORER_CLIENT_ID`, `C6_PROD_EXPLORER_CLIENT_SECRET`, `C6_PROD_EXPLORER_CERT` (conteúdo do .crt/.pem),
    `C6_PROD_EXPLORER_KEY` (conteúdo do .key) e `C6_PROD_EXPLORER_PIX_CHAVE` (chave Pix aleatória da empresa no C6).
 3. Actions › **Testar conexão com o C6** › Run workflow com ambiente `producao` (só faz login e lê o extrato, não gera boleto).

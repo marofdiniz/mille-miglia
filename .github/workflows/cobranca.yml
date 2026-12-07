@@ -26,7 +26,7 @@ jobs:
       - run: node cobranca.js
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          EMPRESAS: "Explorer=c6,Mille Miglia=c6"
+          EMPRESAS: "Explorer=c6,Mille Miglia=c6,Overseas=c6"
           # Rodada automática (horário) sempre em produção; manual escolhe no botão.
           C6_AMBIENTE: ${{ github.event_name == 'workflow_dispatch' && inputs.ambiente || 'producao' }}
           C6_EXPLORER_CLIENT_ID: ${{ secrets.C6_EXPLORER_CLIENT_ID }}
@@ -39,6 +39,11 @@ jobs:
           C6_MILLE_MIGLIA_CERT: ${{ secrets.C6_MILLE_MIGLIA_CERT }}
           C6_MILLE_MIGLIA_KEY: ${{ secrets.C6_MILLE_MIGLIA_KEY }}
           C6_MILLE_MIGLIA_PIX_CHAVE: ${{ secrets.C6_MILLE_MIGLIA_PIX_CHAVE }}
+          C6_OVERSEAS_CLIENT_ID: ${{ secrets.C6_OVERSEAS_CLIENT_ID }}
+          C6_OVERSEAS_CLIENT_SECRET: ${{ secrets.C6_OVERSEAS_CLIENT_SECRET }}
+          C6_OVERSEAS_CERT: ${{ secrets.C6_OVERSEAS_CERT }}
+          C6_OVERSEAS_KEY: ${{ secrets.C6_OVERSEAS_KEY }}
+          C6_OVERSEAS_PIX_CHAVE: ${{ secrets.C6_OVERSEAS_PIX_CHAVE }}
           C6_PROD_EXPLORER_CLIENT_ID: ${{ secrets.C6_PROD_EXPLORER_CLIENT_ID }}
           C6_PROD_EXPLORER_CLIENT_SECRET: ${{ secrets.C6_PROD_EXPLORER_CLIENT_SECRET }}
           C6_PROD_EXPLORER_CERT: ${{ secrets.C6_PROD_EXPLORER_CERT }}
@@ -49,6 +54,11 @@ jobs:
           C6_PROD_MILLE_MIGLIA_CERT: ${{ secrets.C6_PROD_MILLE_MIGLIA_CERT }}
           C6_PROD_MILLE_MIGLIA_KEY: ${{ secrets.C6_PROD_MILLE_MIGLIA_KEY }}
           C6_PROD_MILLE_MIGLIA_PIX_CHAVE: ${{ secrets.C6_PROD_MILLE_MIGLIA_PIX_CHAVE }}
+          C6_PROD_OVERSEAS_CLIENT_ID: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_ID }}
+          C6_PROD_OVERSEAS_CLIENT_SECRET: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_SECRET }}
+          C6_PROD_OVERSEAS_CERT: ${{ secrets.C6_PROD_OVERSEAS_CERT }}
+          C6_PROD_OVERSEAS_KEY: ${{ secrets.C6_PROD_OVERSEAS_KEY }}
+          C6_PROD_OVERSEAS_PIX_CHAVE: ${{ secrets.C6_PROD_OVERSEAS_PIX_CHAVE }}
           DIAS_ANTES: "10"
           MULTA_PERCENTUAL: "2"
           JUROS_MES_PERCENTUAL: "1"

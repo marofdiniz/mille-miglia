@@ -7,10 +7,10 @@
 // empresa tem as suas credenciais (segredos do GitHub, nome da empresa em maiúsculas):
 //   C6_<EMPRESA>_CLIENT_ID, C6_<EMPRESA>_CLIENT_SECRET, C6_<EMPRESA>_CERT, C6_<EMPRESA>_KEY
 //   C6_<EMPRESA>_PIX_CHAVE  (opcional) chave Pix ALEATÓRIA da empresa no C6; sem ela o boleto sai sem QR Code
-//   (ex.: C6_EXPLORER_CLIENT_ID, C6_MILLE_MIGLIA_PIX_CHAVE)
+//   (ex.: C6_EXPLORER_CLIENT_ID, C6_MILLE_MIGLIA_PIX_CHAVE, C6_OVERSEAS_KEY)
 // C6_AMBIENTE=producao troca para produção; sem isso, usa o sandbox.
 // Produção usa credenciais separadas (geradas no Web Banking do C6 › Integrações via API), com PROD no nome:
-//   C6_PROD_<EMPRESA>_CLIENT_ID, _CLIENT_SECRET, _CERT, _KEY, _PIX_CHAVE  (ex.: C6_PROD_EXPLORER_CLIENT_ID)
+//   C6_PROD_<EMPRESA>_CLIENT_ID, _CLIENT_SECRET, _CERT, _KEY, _PIX_CHAVE  (ex.: C6_PROD_EXPLORER_CLIENT_ID, C6_PROD_OVERSEAS_CLIENT_ID)
 // Assim uma chave do sandbox nunca é usada em produção, nem o contrário.
 // NOTIFICAR_EMAIL=1 pede ao C6 para mandar o boleto por e-mail ao inquilino (se tiver e-mail).
 

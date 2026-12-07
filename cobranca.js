@@ -9,11 +9,11 @@
 // Tudo fica em Firestore, coleção "cobrancas" (um documento por imóvel e mês). O app lê de lá
 // a linha digitável e o Pix copia e cola para mandar ao inquilino.
 //
-// Cada empresa tem o seu banco. Hoje: Explorer e Mille Miglia → C6 (bancos/c6.js).
+// Cada empresa tem o seu banco. Hoje: Explorer, Mille Miglia e Overseas → C6 (bancos/c6.js).
 //
 // Variáveis de ambiente:
 //   FIREBASE_SERVICE_ACCOUNT  JSON da conta de serviço do Firebase
-//   EMPRESAS                  quais empresas cobrar e por qual banco, ex.: "Explorer=c6,Mille Miglia=c6"
+//   EMPRESAS                  quais empresas cobrar e por qual banco, ex.: "Explorer=c6,Mille Miglia=c6,Overseas=c6"
 //   C6_<EMPRESA>_CLIENT_ID/_CLIENT_SECRET/_CERT/_KEY/_PIX_CHAVE
 //                             credenciais da API do C6 de cada empresa (ver bancos/c6.js)
 //   C6_AMBIENTE               sandbox (padrão) ou producao
@@ -81,7 +81,9 @@ function planejar({ imoveis, cobrancas, receitas, hoje, diasAntes = 10, empresas
   const meses = [{ mes: ma, ano: ya }, ma === 12 ? { mes: 1, ano: ya + 1 } : { mes: ma + 1, ano: ya }];
   for (const im of imoveis) {
     if (!im.cobranca_auto || im.status === "vago" || im.status === "proprio") continue;
-    const banco = empresas[im.empresa];
+    // nome da empresa sem diferença de maiúsculas, acentos e espaços ("overseas " = "Overseas")
+    const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const banco = Object.entries(empresas).find(([e]) => norm(e) === norm(im.empresa))?.[1];
     if (!banco) { pulados.push({ imovel: im.nome, motivo: `empresa "${im.empresa || "—"}" sem banco configurado` }); continue; }
     const f = faltando(im);
     if (f.length) { pulados.push({ imovel: im.nome, motivo: "falta " + f.join(", ") }); continue; }

@@ -94,3 +94,8 @@ test("cancelamento recusado com 422 fica para depois", async () => {
   const api = { ambiente: "sandbox", pixChave: "", async chamar() { return { status: 422, json: { detail: "Título com pendência(s)" } }; } };
   assert.deepStrictEqual(await criar("Explorer", { api, env: {} }).cancelar({ bancoId: "X" }), { cancelado: false, motivo: "Título com pendência(s)" });
 });
+
+test("Overseas usa C6_OVERSEAS_* e C6_PROD_OVERSEAS_*", () => {
+  assert.strictEqual(credenciais("Overseas", quatro("C6_OVERSEAS")).origem, "C6_OVERSEAS");
+  assert.strictEqual(credenciais("Overseas", { ...quatro("C6_PROD_OVERSEAS"), C6_AMBIENTE: "producao" }).origem, "C6_PROD_OVERSEAS");
+});
