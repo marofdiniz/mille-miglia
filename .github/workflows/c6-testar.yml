@@ -5,8 +5,8 @@ on:
       ambiente:
         description: "Ambiente do C6"
         type: choice
-        options: [sandbox, producao]
-        default: sandbox
+        options: [producao, sandbox]
+        default: producao
       boleto_teste:
         description: "Emitir, consultar e cancelar um boleto de R$ 10 (só no sandbox)"
         type: boolean
