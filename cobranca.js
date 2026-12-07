@@ -147,10 +147,15 @@ async function main() {
   console.log(`Hoje ${hoje}. Empresas com cobrança: ${Object.entries(empresas).map(([e, b]) => `${e} (${b})`).join(", ") || "nenhuma"}`);
 
   // 1. conferir as abertas
+  // Um erro numa empresa (ex.: sem chaves do C6 ainda) não pode travar as outras:
+  // registra, segue em frente e no fim sai com erro para o GitHub avisar.
+  const erros = [];
+  const falhou = (oque, e) => { erros.push(oque); console.log(`  ! ${oque}: ${e.message || e}`); };
   let pagas = 0;
   for (const c of cobrancas.filter(c => c.status === "aberto" && c.bancoId)) {
-    const banco = bancoDe(c.empresa, c.banco);
-    const r = await banco.consultar(c);
+    let r;
+    try { r = await bancoDe(c.empresa, c.banco).consultar(c); }
+    catch (e) { falhou(`consultar ${c.descricao}`, e); continue; }
     if (r.status === "pago") {
       pagas++;
       console.log(`  ✓ paga: ${c.descricao} (${r.valorPago})`);
@@ -173,7 +178,9 @@ async function main() {
     console.log(`  ✗ cancelar ${c.descricao}: ${c.motivo}`);
     if (!dry) {
       if (c.bancoId) {
-        const r = await bancoDe(c.empresa, c.banco).cancelar(c, c.motivo);
+        let r;
+        try { r = await bancoDe(c.empresa, c.banco).cancelar(c, c.motivo); }
+        catch (e) { falhou(`cancelar ${c.descricao}`, e); adiadas.add(c.id); continue; }
         if (r && r.cancelado === false) { console.log(`    (o banco ainda não deixou cancelar: ${r.motivo}; tento na próxima rodada)`); adiadas.add(c.id); continue; }
       }
       await db.collection("cobrancas").doc(c.id).update({ status: "cancelado", motivo: c.motivo });
@@ -183,7 +190,9 @@ async function main() {
     if (adiadas.has(n.id)) { console.log(`  … ${n.descricao}: espero o boleto antigo ser cancelado para gerar o novo`); continue; }
     console.log(`  + gerar ${n.descricao} · vence ${n.vencimento} · R$ ${n.valor.toFixed(2)} · ${n.empresa}/${n.banco}`);
     if (dry) continue;
-    const r = await bancoDe(n.empresa, n.banco).emitir(n);
+    let r;
+    try { r = await bancoDe(n.empresa, n.banco).emitir(n); }
+    catch (e) { falhou(`gerar ${n.descricao}`, e); continue; }
     await db.collection("cobrancas").doc(n.id).set({
       ...n, status: "aberto", bancoId: r.id, linhaDigitavel: r.linhaDigitavel || "", pixCopiaECola: r.pixCopiaECola || "",
       codigoBarras: r.codigoBarras || "", nossoNumero: r.nossoNumero || "",
@@ -191,6 +200,7 @@ async function main() {
     });
   }
   console.log(`${dry ? "Simulação: " : ""}${pagas} paga(s), ${plano.cancelar.length} cancelada(s), ${plano.criar.length} nova(s).`);
+  if (erros.length) { console.log(`\n${erros.length} problema(s) (veja os "!" acima). O resto foi feito.`); process.exitCode = 1; }
 }
 
 module.exports = { planejar, receitaDoPagamento, faltando, vencimentoDe };
