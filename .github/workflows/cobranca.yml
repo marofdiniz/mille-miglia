@@ -60,6 +60,8 @@ jobs:
           C6_PROD_OVERSEAS_KEY: ${{ secrets.C6_PROD_OVERSEAS_KEY }}
           C6_PROD_OVERSEAS_PIX_CHAVE: ${{ secrets.C6_PROD_OVERSEAS_PIX_CHAVE }}
           DIAS_ANTES: "10"
+          # C6 manda o boleto por e-mail ao inquilino (na emissão e antes do vencimento), se o imóvel tiver e-mail.
+          NOTIFICAR_EMAIL: "1"
           MULTA_PERCENTUAL: "2"
           JUROS_MES_PERCENTUAL: "1"
           # Manual: segue o "Só simular". Automático (quando o horário for ligado): de verdade.
