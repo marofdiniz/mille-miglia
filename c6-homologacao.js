@@ -142,7 +142,7 @@ async function homologar(empresa, produtos) {
     const g = r1.json?.group_id || r1.json?.id;
     if (g) {
       await espera(5000);
-      const r3 = anota("AP_03", "Obter itens do grupo", await chama("GET", `${P.agenda}/${g}/items`));
+      const r3 = anota("AP_03", "Obter itens do grupo", await insiste(() => chama("GET", `${P.agenda}/${g}/items`)));
       const itens = (r3.json?.items || r3.json?.content || (Array.isArray(r3.json) ? r3.json : [])).map(i => i.id).filter(Boolean);
       if (itens.length > 2) anota("AP_04", "Remover lista de pagamentos do grupo", await chama("DELETE", `${P.agenda}/${g}/items`, itens.slice(1, 3).map(id => ({ id }))));
       if (itens.length) anota("AP_05", "Remover pagamento específico do grupo", await chama("DELETE", `${P.agenda}/${g}/items/${itens[0]}`));
