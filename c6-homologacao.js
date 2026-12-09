@@ -39,6 +39,7 @@ async function homologar(empresa, produtos) {
   const c = cliente(empresa);
   if (c.ambiente !== "sandbox") throw new Error("Homologação só no sandbox.");
   const out = { empresa, testes: [] };
+  const inicio = new Date().toISOString();
   const quer = p => produtos.includes("todos") || produtos.includes(p);
   const anota = (id, nome, r, corpo) => {
     const t = { id, nome, metodo: r.metodo, caminho: r.caminho, enviado: r.enviado, status: r.status,
@@ -277,6 +278,16 @@ async function homologar(empresa, produtos) {
       anota("BP_05", "Cancelar cobrança (baixa)", await insiste(() => chama("PUT", `${P.bolepix}/${ref}/cancel`)));
       anota("BP_03", "Consultar cobrança depois da baixa", await chama("GET", `${P.bolepix}/${ref}`));
     }
+  }
+  // Eventos recebidos no webhook (C_0501/C_0502 e notificações de Pix/boleto), se o endereço deixar listar.
+  if (process.env.WEBHOOK_URL && process.env.LER_WEBHOOK !== "0") {
+    await espera(60000);
+    try {
+      const r = await fetch(`${WEBHOOK}?eventos=1`);
+      const ev = r.ok ? await r.json() : [];
+      out.webhook = ev.filter(e => e.recebido_em >= inicio);
+      console.log(`  Webhook: ${out.webhook.length} evento(s) recebido(s) nesta rodada`);
+    } catch (e) { console.log(`  Webhook: não consegui ler os eventos (${e.message})`); }
   }
   return out;
 }
