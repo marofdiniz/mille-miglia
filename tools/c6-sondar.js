@@ -26,8 +26,8 @@ const CAND = [
     let c; try { c = cliente(e); } catch (x) { console.log("  ✗", x.message); continue; }
     if (c.ambiente !== "sandbox") { console.log("  só sandbox"); continue; }
     try { const t = await c.token(); console.log("  escopos:", t.scope); } catch (x) { console.log("  ✗", x.message, JSON.stringify(x.detalhe)); continue; }
-    for (const [m, p, b] of (process.env.SONDA ? JSON.parse(process.env.SONDA) : CAND)) {
-      const r = await c.chamar(m, p, b).catch(x => ({ status: "ERRO", text: x.message }));
+    for (const [m, p, b, h] of (process.env.SONDA ? JSON.parse(process.env.SONDA) : CAND)) {
+      const r = await c.chamar(m, p, b === null ? undefined : b, { headers: h || {} }).catch(x => ({ status: "ERRO", text: x.message }));
       console.log(`  ${m} ${p} -> ${r.status} ${String(r.text || "").replace(/\s+/g, " ").slice(0, 700)}`);
     }
   }
