@@ -85,10 +85,10 @@ function cliente(empresa, env = process.env) {
     tok = { access_token: r.json.access_token, scope: r.json.scope || "", expires_in: r.json.expires_in, expira: Date.now() + (Number(r.json.expires_in || 300) - 30) * 1000 };
     return tok;
   }
-  async function chamar(method, path, corpo) {
+  async function chamar(method, path, corpo, { headers: extra = {} } = {}) {
     const t = await token();
     const headers = { Authorization: `Bearer ${t.access_token}`, Accept: "application/json",
-      "partner-software-name": "PJ Gestao de Imoveis", "partner-software-version": "1.0" };
+      "partner-software-name": "PJ Gestao de Imoveis", "partner-software-version": "1.0", ...extra };
     let body = null;
     if (corpo !== undefined) { body = JSON.stringify(corpo); headers["Content-Type"] = "application/json"; headers["Content-Length"] = Buffer.byteLength(body); }
     return request(method, path, { headers, body });
