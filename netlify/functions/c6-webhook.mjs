@@ -20,5 +20,3 @@ export default async (req, context) => {
   await loja.setJSON(`${ev.recebido_em}-${Math.random().toString(36).slice(2, 8)}`, ev);
   return Response.json({ recebido: true });
 };
-
-export const config = { path: "/.netlify/functions/c6-webhook" };
