@@ -24,7 +24,7 @@ const P = {
   webhooks: process.env.C6_WEBHOOKS_BASE || "/v1/webhooks",
   agenda: process.env.C6_AGENDA_BASE || "/v1/schedule_payments",
   extrato: "/v1/statement",
-  saldo: process.env.C6_SALDO_PATH || "/v1/statement/balance",
+  saldo: "/v1/statement/balance",
   c6pay: process.env.C6_C6PAY_BASE || "/v1/c6pay/statement",
 };
 const WEBHOOK = process.env.WEBHOOK_URL || "https://imoveisfinanceiro.netlify.app/.netlify/functions/c6-webhook";
@@ -32,8 +32,8 @@ const WEBHOOK = process.env.WEBHOOK_URL || "https://imoveisfinanceiro.netlify.ap
 // Dados fictícios de teste (sandbox).
 const PAGADOR = { nome: "Pagador Teste", cpf: "12345678909" };
 const END = { address: "Av. Paulista, 1000", neighborhood: "Bela Vista", city: "Sao Paulo", state: "SP", zip_code: "01310100" };
-// Linha digitável fictícia de boleto (para o decode do agendamento).
-const LINHA_TESTE = process.env.C6_LINHA_TESTE || "33690000097225844001405449992139716370000001000";
+// Código de barras de um boleto do sandbox (para o decode do agendamento); os outros itens são chaves Pix fictícias.
+const CODBARRAS_TESTE = process.env.C6_CODBARRAS_TESTE || "33697163700000010000000072258440010544999213";
 
 async function homologar(empresa, produtos) {
   const c = cliente(empresa);
@@ -49,7 +49,7 @@ async function homologar(empresa, produtos) {
   };
   const chama = async (metodo, caminho, corpo, extra = {}) => {
     try {
-      const r = await c.chamar(metodo, caminho, corpo, extra);
+      const r = await c.chamar(metodo, caminho, corpo, { headers: { Accept: "*/*", ...extra } });
       return { ...r, metodo, caminho, enviado: corpo };
     } catch (e) { return { status: "ERRO", text: e.message, metodo, caminho, enviado: corpo }; }
   };
@@ -71,7 +71,8 @@ async function homologar(empresa, produtos) {
   const tok = await c.token();
   anota("AT_01", "Geração do token de sessão", { status: 200, metodo: "POST", caminho: "/v1/auth/" },
     { access_token: mascara(tok.access_token), expires_in: tok.expires_in, token_type: "Bearer", scope: tok.scope });
-  const chave = c.pixChave || process.env.C6_PIX_CHAVE_TESTE || "";
+  // No sandbox qualquer chave é aceita; sem C6_<EMPRESA>_PIX_CHAVE usa uma chave aleatória (EVP) fictícia.
+  const chave = c.pixChave || crypto.randomUUID();
 
   // ---------- EXTRATO ----------
   if (quer("extrato")) {
@@ -81,7 +82,7 @@ async function homologar(empresa, produtos) {
 
   // ---------- RECEBÍVEIS (C6 Pay) ----------
   if (quer("recebiveis")) {
-    const q = `?page=0&size=10&start_date=${ymd(dias(-29))}&end_date=${ymd(new Date())}`;
+    const q = `?page=1&size=10&start_date=${ymd(dias(-29))}&end_date=${ymd(new Date())}`;
     anota("TR_01", "Consulta de recebíveis", await chama("GET", `${P.c6pay}/receivables${q}`));
     anota("TR_02", "Consulta de transações", await chama("GET", `${P.c6pay}/transactions${q}`));
   }
@@ -114,8 +115,9 @@ async function homologar(empresa, produtos) {
   if (quer("checkout")) {
     anota("C_04", "Cadastro de webhook (checkout)", await chama("POST", `${P.webhooks}/`, { url: WEBHOOK, service: "CHECKOUT" }));
     const r1 = anota("C_01", "Criação de checkout (link de pagamento)", await chama("POST", `${P.checkout}/`, {
-      amount: 10.0, description: "Homologacao PJ Gestao de Imoveis", external_reference_id: ref26(),
-      payer: { name: PAGADOR.nome, tax_id: PAGADOR.cpf, email: "pagador.teste@example.com", phone_number: "11999999999", address: END },
+      amount: 10.0, description: "Homologacao PJ Gestao de Imoveis", external_reference_id: ref26().slice(0, 10),
+      payer: { name: PAGADOR.nome, tax_id: PAGADOR.cpf, email: "pagador.teste@example.com", phone_number: "11999999999",
+        address: { street: "Av. Paulista", number: 1000, complement: "", city: END.city, state: END.state, zip_code: END.zip_code } },
       payment: { card: { type: "CREDIT", installments: 1, authenticate: "NOT_REQUIRED", capture: true } },
       redirect_url: "https://imoveisfinanceiro.netlify.app/",
     }));
@@ -129,14 +131,15 @@ async function homologar(empresa, produtos) {
   // ---------- AGENDAMENTO DE PAGAMENTOS ----------
   if (quer("agendamento")) {
     const r1 = anota("AP_01", "Enviar grupo de pagamentos para decode", await chama("POST", `${P.agenda}/decode`, {
-      amount: 10.0, content: LINHA_TESTE }));
+      items: [{ amount: 10.0, content: CODBARRAS_TESTE }, { amount: 11.0, content: "pagador.teste@example.com" },
+        { amount: 12.0, content: crypto.randomUUID() }, { amount: 13.0, content: "12345678909" }] }));
     anota("AP_02", "Consultar DDA (boletos pendentes)", await chama("GET", `${P.agenda}/query`));
     const g = r1.json?.group_id || r1.json?.id;
     if (g) {
       await espera(5000);
       const r3 = anota("AP_03", "Obter itens do grupo", await chama("GET", `${P.agenda}/${g}/items`));
       const itens = (r3.json?.items || r3.json?.content || (Array.isArray(r3.json) ? r3.json : [])).map(i => i.id).filter(Boolean);
-      if (itens.length > 1) anota("AP_04", "Remover lista de pagamentos do grupo", await chama("DELETE", `${P.agenda}/${g}/items`, itens.slice(1).map(id => ({ id }))));
+      if (itens.length > 2) anota("AP_04", "Remover lista de pagamentos do grupo", await chama("DELETE", `${P.agenda}/${g}/items`, itens.slice(1, 3).map(id => ({ id }))));
       if (itens.length) anota("AP_05", "Remover pagamento específico do grupo", await chama("DELETE", `${P.agenda}/${g}/items/${itens[0]}`));
       anota("AP_06", "Enviar grupo para aprovação", await chama("POST", `${P.agenda}/submit`, { group_id: g, uploader_name: "PJ Gestao de Imoveis" }));
     }
@@ -210,42 +213,42 @@ async function homologar(empresa, produtos) {
       valor: { valorRec: "10.00" }, politicaRetentativa: "NAO_PERMITE", ...extra,
     });
     const webhookrec = async (id, nome) => {
-      let r = await chama("PUT", `${P.pix}/webhookrec`, { webhookUrl: WEBHOOK });
-      if (r.status === 404 || r.status === 405) r = await chama("POST", `${P.pix}/webhookrec`, { webhookUrl: WEBHOOK });
-      return anota(id, nome, r);
+      return anota(id, nome, await chama("PUT", `${P.pix}/webhookrec`, { webhookUrl: WEBHOOK }));
     };
     // Jornada 1
     const r1 = anota("PA_01_01", "Jornada 1 – criar recorrência (POST /rec)", await chama("POST", `${P.pix}/rec`, recBase()));
-    const idRec1 = r1.json?.idRec;
+    const rec = r => r.json?.data || r.json || {};
+    const idRec1 = rec(r1).idRec;
     if (idRec1) {
       const s = anota("PA_01_02", "Jornada 1 – solicitar confirmação (POST /solicrec)", await chama("POST", `${P.pix}/solicrec`, {
         idRec: idRec1, calendario: { dataExpiracaoSolicitacao: rfc(dias(5)) },
         destinatario: { cpf: PAGADOR.cpf, conta: "12345678", ispbParticipante: "31872495", agencia: "0001" } }));
-      const idS = s.json?.idSolicRec;
+      const idS = (s.json?.data || s.json || {}).idSolicRec;
       if (idS) anota("PA_01_03", "Jornada 1 – consultar solicitação", await chama("GET", `${P.pix}/solicrec/${idS}`));
     }
     // Jornada 2
     const lr2 = anota("PA_02_01", "Jornada 2 – criar location da recorrência", await chama("POST", `${P.pix}/locrec`));
-    const r2 = anota("PA_02_02", "Jornada 2 – criar recorrência com loc", await chama("POST", `${P.pix}/rec`, recBase({ loc: lr2.json?.id })));
+    const r2 = anota("PA_02_02", "Jornada 2 – criar recorrência com loc", await chama("POST", `${P.pix}/rec`, recBase({ loc: rec(lr2).id })));
     await webhookrec("PA_02_03", "Jornada 2 – configurar webhook de recorrência");
-    if (r2.json?.idRec) anota("PA_02_04", "Jornada 2 – consultar recorrência", await chama("GET", `${P.pix}/rec/${r2.json.idRec}`));
+    if (rec(r2).idRec) anota("PA_02_04", "Jornada 2 – consultar recorrência", await chama("GET", `${P.pix}/rec/${rec(r2).idRec}`));
     // Jornada 3: ativação junto com cobrança imediata
     const t3 = txid();
     await chama("PUT", `${P.pix}/cob/${t3}`, { calendario: { expiracao: 3600 }, devedor, valor: { original: "10.00" }, chave });
     const lr3 = anota("PA_03_01", "Jornada 3 – criar location da recorrência", await chama("POST", `${P.pix}/locrec`));
     const r3 = anota("PA_03_02", "Jornada 3 – recorrência vinculada à cobrança imediata", await chama("POST", `${P.pix}/rec`,
-      recBase({ loc: lr3.json?.id, ativacao: { dadosJornada: { txid: t3 } } })));
+      recBase({ loc: rec(lr3).id, ativacao: { dadosJornada: { txid: t3 } } })));
     await webhookrec("PA_03_03", "Jornada 3 – configurar webhook de recorrência");
-    if (r3.json?.idRec) anota("PA_03_04", "Jornada 3 – consultar recorrência com txid", await chama("GET", `${P.pix}/rec/${r3.json.idRec}?txid=${t3}`));
+    if (rec(r3).idRec) anota("PA_03_04", "Jornada 3 – consultar recorrência com txid", await chama("GET", `${P.pix}/rec/${rec(r3).idRec}?txid=${t3}`));
     // Jornada 4: ativação com cobrança com vencimento + gestão (alteração/cancelamento)
     const t4 = txid();
     await chama("PUT", `${P.pix}/cobv/${t4}`, { calendario: { dataDeVencimento: ymd(dias(10)), validadeAposVencimento: 30 },
       devedor: { ...devedor, logradouro: END.address, cidade: END.city, uf: END.state, cep: END.zip_code }, valor: { original: "10.00" }, chave });
     const lr4 = anota("PA_04_01", "Jornada 4 – criar location da recorrência", await chama("POST", `${P.pix}/locrec`));
     const r4 = anota("PA_04_02", "Jornada 4 – recorrência vinculada à cobrança com vencimento", await chama("POST", `${P.pix}/rec`,
-      recBase({ loc: lr4.json?.id, ativacao: { dadosJornada: { txid: t4 } } })));
+      recBase({ loc: rec(lr4).id, ativacao: { dadosJornada: { txid: t4 } } })));
     await webhookrec("PA_04_03", "Jornada 4 – configurar webhook de recorrência");
-    if (r4.json?.idRec) {
+    if (rec(r4).idRec) {
+      r4.json = rec(r4);
       anota("PA_04_04", "Jornada 4 – consultar recorrência com txid", await chama("GET", `${P.pix}/rec/${r4.json.idRec}?txid=${t4}`));
       anota("PA_04_05", "Jornada 4 – cancelar recorrência (gestão)", await chama("PATCH", `${P.pix}/rec/${r4.json.idRec}`, { status: "CANCELADA" }));
     }
