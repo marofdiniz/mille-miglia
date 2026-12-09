@@ -12,7 +12,19 @@ on:
         type: boolean
         default: false
       homologacao:
-        description: "Rodar os testes do roteiro de homologação do C6 (bolepix, só no sandbox)"
+        description: "Rodar os testes do roteiro de homologação do C6 (só no sandbox)"
+        type: boolean
+        default: false
+      produtos:
+        description: "Homologação: produtos (todos, ou lista: auth,boleto,bolepix,extrato,pix,pixauto,checkout,agendamento,recebiveis)"
+        type: string
+        default: todos
+      empresas:
+        description: "Homologação: credenciais do sandbox a usar (Homolog = a credencial que o C6 mandou para a homologação)"
+        type: string
+        default: "Homolog,Explorer,Mille Miglia,Overseas"
+      sonda:
+        description: "(técnico) sondar endpoints do sandbox em vez de homologar"
         type: boolean
         default: false
 jobs:
@@ -59,12 +71,19 @@ jobs:
           C6_PROD_OVERSEAS_CERT: ${{ secrets.C6_PROD_OVERSEAS_CERT }}
           C6_PROD_OVERSEAS_KEY: ${{ secrets.C6_PROD_OVERSEAS_KEY }}
           C6_PROD_OVERSEAS_PIX_CHAVE: ${{ secrets.C6_PROD_OVERSEAS_PIX_CHAVE }}
-      - run: node c6-homologacao.js
+      - run: node ${{ inputs.sonda && 'tools/c6-sondar.js' || 'c6-homologacao.js' }}
         if: ${{ inputs.homologacao && inputs.ambiente == 'sandbox' }}
         env:
-          EMPRESAS: "Explorer,Mille Miglia"
+          EMPRESAS: ${{ inputs.empresas }}
+          PRODUTOS: ${{ inputs.produtos }}
+          WEBHOOK_URL: "https://imoveisfinanceiro.netlify.app/.netlify/functions/c6-webhook"
           C6_AMBIENTE: ${{ inputs.ambiente }}
           BOLETO_TESTE: ${{ inputs.boleto_teste && '1' || '0' }}
+          C6_HOMOLOG_CLIENT_ID: ${{ secrets.C6_HOMOLOG_CLIENT_ID }}
+          C6_HOMOLOG_CLIENT_SECRET: ${{ secrets.C6_HOMOLOG_CLIENT_SECRET }}
+          C6_HOMOLOG_CERT: ${{ secrets.C6_HOMOLOG_CERT }}
+          C6_HOMOLOG_KEY: ${{ secrets.C6_HOMOLOG_KEY }}
+          C6_HOMOLOG_PIX_CHAVE: ${{ secrets.C6_HOMOLOG_PIX_CHAVE }}
           C6_EXPLORER_CLIENT_ID: ${{ secrets.C6_EXPLORER_CLIENT_ID }}
           C6_EXPLORER_CLIENT_SECRET: ${{ secrets.C6_EXPLORER_CLIENT_SECRET }}
           C6_EXPLORER_CERT: ${{ secrets.C6_EXPLORER_CERT }}
