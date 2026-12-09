@@ -136,12 +136,39 @@ async function enviar({ assunto, html }) {
   console.log(`E-mail enviado para ${para.length} destinatário(s): ${txt}`);
 }
 
+// Aceita o JSON da conta de serviço mesmo colado em formato de tabela (nome<TAB>valor por linha),
+// sem as chaves { } ou só com os valores — mesmo comportamento do DAYTONA (lib/daytona.mjs).
+function lerContaServico(txt) {
+  const t = String(txt || "").trim();
+  const i = t.indexOf("{"), f = t.lastIndexOf("}");
+  if (i >= 0 && f > i) { try { const j = JSON.parse(t.slice(i, f + 1)); if (j.private_key && j.client_email) return j; } catch {} }
+  if (!t.startsWith("{")) { try { const j = JSON.parse("{" + t.replace(/^[{\s]+|[}\s,]+$/g, "") + "}"); if (j.private_key && j.client_email) return j; } catch (e) { console.log("Tentei completar com { }:", e.message); } }
+  try {
+    const j = {};
+    for (const l of t.split(/\r?\n/).filter(x => x.trim())) {
+      const m = l.match(/^\s*([A-Za-z0-9_]*)\s*\t\s*(".*")\s*,?\s*$/) || l.match(/^\s*()(".*")\s*,?\s*$/);
+      if (!m) throw 0;
+      j[m[1] || "type"] = JSON.parse(m[2]);
+    }
+    if (j.private_key && j.client_email) { console.log("Secret copiado em formato de tabela; montei o JSON."); return j; }
+  } catch {}
+  try {
+    const v = t.split(/\r?\n/).map(l => l.trim().replace(/,$/, "")).filter(Boolean).map(l => JSON.parse(l));
+    const k = ["type", "project_id", "private_key_id", "private_key", "client_email", "client_id", "auth_uri", "token_uri", "auth_provider_x509_cert_url", "client_x509_cert_url", "universe_domain"];
+    if (v[0] === "service_account" && v.length >= 10) {
+      const j = Object.fromEntries(k.map((n, i) => [n, v[i]]));
+      if (String(j.private_key).includes("BEGIN PRIVATE KEY") && /@.*gserviceaccount\.com$/.test(j.client_email)) { console.log("Secret colado só com os valores; montei o JSON."); return j; }
+    }
+  } catch {}
+  throw new Error("O segredo FIREBASE_SERVICE_ACCOUNT não é um JSON válido. Abra o arquivo baixado do Firebase no Bloco de Notas e cole o conteúdo inteiro, começando em { e terminando em }.");
+}
+
 async function main() {
   const tipo = (process.env.TIPO || "mensal").trim();
   const dry = process.env.DRY_RUN === "1";
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("Falta o segredo FIREBASE_SERVICE_ACCOUNT.");
   const admin = require("firebase-admin");
-  admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT.trim())) });
+  admin.initializeApp({ credential: admin.credential.cert(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT)) });
   const db = admin.firestore();
   const ler = async c => (await db.collection(c).get()).docs.map(d => ({ id: d.id, ...d.data() }));
   const [receitas, despesas, parcelas] = await Promise.all([ler("receitas"), ler("despesas"), ler("parcelas")]);
