@@ -27,6 +27,10 @@ on:
         description: "(técnico) sondar endpoints do sandbox em vez de homologar"
         type: boolean
         default: false
+      sonda_json:
+        description: "(técnico) lista JSON de chamadas para a sonda"
+        type: string
+        default: ""
 jobs:
   testar:
     runs-on: ubuntu-latest
@@ -76,6 +80,7 @@ jobs:
         env:
           EMPRESAS: ${{ inputs.empresas }}
           PRODUTOS: ${{ inputs.produtos }}
+          SONDA: ${{ inputs.sonda_json }}
           WEBHOOK_URL: "https://imoveisfinanceiro.netlify.app/.netlify/functions/c6-webhook"
           C6_AMBIENTE: ${{ inputs.ambiente }}
           BOLETO_TESTE: ${{ inputs.boleto_teste && '1' || '0' }}
