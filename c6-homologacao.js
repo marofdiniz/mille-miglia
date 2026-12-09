@@ -48,10 +48,15 @@ async function homologar(empresa, produtos) {
     return r;
   };
   const chama = async (metodo, caminho, corpo, extra = {}) => {
-    try {
-      const r = await c.chamar(metodo, caminho, corpo, { headers: { Accept: "*/*", ...extra } });
-      return { ...r, metodo, caminho, enviado: corpo };
-    } catch (e) { return { status: "ERRO", text: e.message, metodo, caminho, enviado: corpo }; }
+    // Tenta de novo (até 3x) quando o sandbox cai (tempo esgotado, 502, 503).
+    let r;
+    for (let i = 0; i < 3; i++) {
+      try { r = { ...(await c.chamar(metodo, caminho, corpo, { headers: { Accept: "*/*", ...extra } })), metodo, caminho, enviado: corpo }; }
+      catch (e) { r = { status: "ERRO", text: e.message, metodo, caminho, enviado: corpo }; }
+      if (![502, 503, 504, "ERRO"].includes(r.status)) break;
+      await espera(10000);
+    }
+    return r;
   };
   // Logo depois de criar, o C6 às vezes responde 422 até o título registrar; tenta por até 5 min.
   const insiste = async fn => {
