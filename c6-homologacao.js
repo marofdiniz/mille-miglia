@@ -77,8 +77,8 @@ async function homologar(empresa, produtos) {
   const tok = await c.token();
   anota("AT_01", "Geração do token de sessão", { status: 200, metodo: "POST", caminho: "/v1/auth/" },
     { access_token: mascara(tok.access_token), expires_in: tok.expires_in, token_type: "Bearer", scope: tok.scope });
-  // No sandbox qualquer chave é aceita; sem C6_<EMPRESA>_PIX_CHAVE usa uma chave aleatória (EVP) fictícia.
-  const chave = c.pixChave || crypto.randomUUID();
+  // Sem C6_<EMPRESA>_PIX_CHAVE usa a chave de teste do sandbox do C6 (a cobrança com vencimento exige chave cadastrada).
+  const chave = c.pixChave || "teste@c6bank.com";
 
   // ---------- EXTRATO ----------
   if (quer("extrato")) {
