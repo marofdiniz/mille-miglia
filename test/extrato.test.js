@@ -108,3 +108,14 @@ test("marcado como pago à mão (sem data de pagamento) também é reconhecido, 
   const a2 = por(planejarExtrato({ ...b, transacoes: lerExtratoC6(RESPOSTA) }));
   assert.strictEqual(a2["c6:104"].acao, "nova_despesa");
 });
+
+test("gastos pessoais ficam de fora e o que já foi tratado (mesmo apagado no app) não volta", () => {
+  const extra = { entries: [...RESPOSTA.entries,
+    { external_id: "105", entry_date: "2026-12-03", amount: "57.99", title: "DEBITO DE CARTAO", description: "DROGARIA", operation_type: "OUTGOING" },
+    { external_id: "106", entry_date: "2026-12-03", amount: "18.00", title: "EST DEBITO DE CARTAO", description: "BARRACA", operation_type: "INCOMING" },
+    { external_id: "107", entry_date: "2026-12-14", amount: "136.00", title: "Pix enviado para SALÃO ELAL", description: "TRANSF", operation_type: "OUTGOING" }] };
+  const a = por(planejarExtrato({ ...base(), ignorar: ["DEBITO DE CARTAO", "SALAO"], vistos: new Set(["c6:104"]), transacoes: lerExtratoC6(extra) }));
+  assert.deepStrictEqual(["c6:105", "c6:106", "c6:107"].map(k => a[k].acao), ["pessoal", "pessoal", "pessoal"]);
+  assert.strictEqual(a["c6:104"].acao, "ja");
+  assert.strictEqual(a["c6:103"].acao, "nova_despesa");
+});

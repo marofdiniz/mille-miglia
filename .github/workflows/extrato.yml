@@ -44,6 +44,9 @@ jobs:
           C6_PROD_OVERSEAS_KEY: ${{ secrets.C6_PROD_OVERSEAS_KEY }}
           DIAS: ${{ inputs.dias || '7' }}
           ESPERAR_DIAS: "3"
+          # Gastos pessoais que não entram no app (palavras da descrição do banco, separadas por vírgula).
+          # DEBITO DE CARTAO pega também os estornos ("EST DEBITO DE CARTAO").
+          IGNORAR: "DEBITO DE CARTAO,SALAO"
           # Manual: segue as caixinhas. Automático (quando o horário for ligado): de verdade.
           LANCAR_OUTROS: ${{ github.event_name == 'workflow_dispatch' && !inputs.lancar_outros && '0' || '1' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
