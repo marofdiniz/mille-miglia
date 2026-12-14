@@ -26,6 +26,7 @@ async function testar(empresa) {
     const escopos = t.scope.split(/\s+/).filter(Boolean);
     const cobranca = escopos.filter(s => /bankslip|pix|cob/i.test(s));
     console.log(`  Permissões de cobrança: ${cobranca.join(", ") || "nenhuma (pedir ao C6 boleto/Pix)"}`);
+    console.log(`  Todas as permissões: ${escopos.join(", ")}`);
     console.log(`  Chave Pix para o boleto: ${c.pixChave ? "cadastrada" : "não cadastrada (boleto sai sem Pix)"}`);
   } catch (e) {
     console.log(`  ✗ ${e.message}`);
