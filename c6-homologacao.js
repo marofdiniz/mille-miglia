@@ -96,8 +96,8 @@ async function homologar(empresa, produtos) {
   // ---------- BOLETO (v1) ----------
   if (quer("boleto")) {
     const base = (extra = {}) => ({
-      external_reference_id: ref26(), amount: 10.0, due_date: ymd(dias(10)),
-      payer: { name: PAGADOR.nome, tax_id: PAGADOR.cpf, address: { street: "Av. Paulista", number: "1000", complement: "",
+      external_reference_id: ref26().slice(0, 10), amount: 10.0, due_date: ymd(dias(10)),
+      payer: { name: PAGADOR.nome, tax_id: PAGADOR.cpf, address: { street: "Av. Paulista", number: 1000, complement: "",
         city: END.city, state: END.state, zip_code: END.zip_code } },
       ...extra,
     });
