@@ -48,7 +48,12 @@ function cliente(empresa, env = process.env) {
   const cred = credenciais(empresa, env);
   if (cred.faltam) throw new Error(`Faltam os segredos ${cred.faltam.join(", ")} para usar o C6 pela ${empresa}.`);
   const host = HOSTS[ambiente(env)];
-  const cert = pem(cred.CERT), key = pem(cred.KEY);
+  let cert = pem(cred.CERT), key = pem(cred.KEY);
+  // Segredos colados trocados (chave no _CERT e certificado no _KEY): desfaz a troca.
+  if (/PRIVATE KEY/.test(cert) && /CERTIFICATE/.test(key) && !/CERTIFICATE/.test(cert)) {
+    console.log(`  ! ${cred.origem}_CERT e ${cred.origem}_KEY estão trocados; usei cada um no lugar certo.`);
+    [cert, key] = [key, cert];
+  }
   if (!cert.includes("BEGIN")) throw new Error(`O segredo ${cred.origem}_CERT não parece um certificado (.crt): falta a linha -----BEGIN ...-----.`);
   if (!key.includes("BEGIN")) throw new Error(`O segredo ${cred.origem}_KEY não parece uma chave (.key): falta a linha -----BEGIN ...-----.`);
   const agent = new https.Agent({ cert, key, keepAlive: true });
