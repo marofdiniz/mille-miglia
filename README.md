@@ -104,6 +104,8 @@ Lê o extrato de cada empresa pela API do C6 e faz sozinho o que o botão 🏦 C
 - já lançado à mão ou pelo robô de cobrança (mesmo valor, data até 5 dias) → só liga, não duplica;
 - o resto → despesa paga / receita em "Geral", com a etiqueta **🏦 C6 · conferir**. Editar e salvar tira a etiqueta.
 - Imóvel com boleto do robô de cobrança em aberto: espera 3 dias para a baixa vir pelo boleto.
+- Gastos pessoais (palavras em `IGNORAR` no `extrato.yml`, hoje débito no cartão e salão) não entram.
+- Lançamento do robô apagado no app não volta (coleção `extrato_c6` guarda o que já foi tratado).
 
 Cada movimentação é lançada uma vez só (`extrato_id = "c6:<id do C6>"`). Precisa da permissão **Extrato**
 (`statement.read`) na chave de produção de cada empresa (Web Banking › Integrações via API).

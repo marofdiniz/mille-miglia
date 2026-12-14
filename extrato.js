@@ -20,6 +20,10 @@
 //   DIAS                      quantos dias para trás ler (padrão 7, máx. 90)
 //   ESPERAR_DIAS              dias de espera quando há boleto em aberto (padrão 3)
 //   LANCAR_OUTROS=0           não lança o que não bateu com nada (só dá baixa no que bateu)
+//   IGNORAR                   gastos pessoais que não entram no app: palavras separadas por vírgula, procuradas na
+//                             descrição do banco (ex.: "DEBITO DE CARTAO,SALAO"). Sem acento/maiúscula.
+// Toda movimentação tratada fica anotada na coleção "extrato_c6" (id = "c6:<id do C6>"): se alguém apagar no app
+// um lançamento feito pelo robô, ele não volta na rodada seguinte.
 //   DRY_RUN=1                 só mostra o que faria, sem gravar nada
 
 const fs = require("fs");
@@ -72,7 +76,8 @@ function tipoDaSaida(t) {
 
 // Decide o que fazer com cada movimentação de UMA empresa. Não grava nada: só planeja.
 function planejarExtrato({ transacoes, empresa, imoveis, receitas, despesas, parcelas = [], cobrancas = [],
-  hoje, esperarDias = 3, lancarOutros = true, Conciliacao, Financeiro }) {
+  hoje, esperarDias = 3, lancarOutros = true, ignorar = [], vistos = new Set(), Conciliacao, Financeiro }) {
+  const pessoais = ignorar.map(norm).filter(Boolean);
   const minha = norm(empresa);
   const empresaDoImovel = Object.fromEntries(imoveis.map(i => [i.nome, norm(i.empresa)]));
   // só fica de fora o que é claramente de OUTRA empresa (imóvel sem empresa no cadastro entra)
@@ -92,7 +97,9 @@ function planejarExtrato({ transacoes, empresa, imoveis, receitas, despesas, par
 
   // 1. já lançadas / lançadas à mão
   for (const t of transacoes) {
-    if (usados.has(t.id)) { acoes.push({ acao: "ja", t }); continue; }
+    if (usados.has(t.id) || vistos.has(t.id)) { acoes.push({ acao: "ja", t }); continue; }
+    const p = pessoais.find(w => norm(t.desc).includes(w));
+    if (p) { acoes.push({ acao: "pessoal", t, rotulo: p }); continue; }
     // Data do lançamento: recebido_em/pago_em; quem marcou "Pago" à mão no app não tem essa data, então vale
     // o vencimento (despesa, até 10 dias) ou o mesmo mês (receita).
     const perto = x => {
@@ -175,7 +182,7 @@ function planejarExtrato({ transacoes, empresa, imoveis, receitas, despesas, par
 const ROTULO = {
   ja: "já lançada", ligar_receita: "ligada à receita", ligar_despesa: "ligada à despesa paga", parcela: "baixa da parcela",
   aluguel: "aluguel recebido", pagar_despesa: "despesa paga", nova_despesa: "nova despesa (conferir)",
-  nova_receita: "nova receita (conferir)", esperar: "esperando", sem_par: "sem par (não lançada)",
+  nova_receita: "nova receita (conferir)", esperar: "esperando", sem_par: "sem par (não lançada)", pessoal: "pessoal, não entra",
 };
 
 async function main() {
@@ -199,6 +206,7 @@ async function main() {
   const [imoveis, receitas, despesas, parcelas, contratos, cobrancas] =
     await Promise.all(["imoveis", "receitas", "despesas", "parcelas", "contratos", "cobrancas"].map(col));
 
+  const vistos = new Set((await db.collection("extrato_c6").select().get()).docs.map(d => d.id));
   const erros = [];
   const total = {};
   for (const empresa of empresas) {
@@ -218,8 +226,11 @@ async function main() {
     console.log(`  ${transacoes.length} movimentação(ões)`);
 
     const acoes = planejarExtrato({ transacoes, empresa, imoveis, receitas, despesas, parcelas, cobrancas, hoje,
-      esperarDias: parseInt(process.env.ESPERAR_DIAS || "3") || 3, lancarOutros: process.env.LANCAR_OUTROS !== "0", Conciliacao, Financeiro });
+      esperarDias: parseInt(process.env.ESPERAR_DIAS || "3") || 3, lancarOutros: process.env.LANCAR_OUTROS !== "0",
+      ignorar: String(process.env.IGNORAR || "").split(","), vistos, Conciliacao, Financeiro });
 
+    const anotar = a => db.collection("extrato_c6").doc(a.t.id).set({ empresa, data: a.t.data, valor: a.t.valor, desc: a.t.desc,
+      acao: a.acao, ref: a.id || a.rotulo || "", em: admin.firestore.FieldValue.serverTimestamp() });
     for (const a of acoes) {
       total[a.acao] = (total[a.acao] || 0) + 1;
       if (a.acao === "ja") continue;
@@ -227,6 +238,7 @@ async function main() {
       console.log(`  ${a.t.data} ${sinal}R$ ${Math.abs(a.t.valor).toFixed(2).padStart(10)}  ${a.t.desc.slice(0, 50).padEnd(50)} → ${ROTULO[a.acao]}${a.rotulo ? ": " + a.rotulo : ""}`);
       if (dry || a.acao === "esperar" || a.acao === "sem_par") continue;
       try {
+        if (a.acao === "pessoal") { await anotar(a); continue; }
         if (a.acao === "ligar_receita") await db.collection("receitas").doc(a.id).update({ extrato_id: a.t.id });
         else if (a.acao === "ligar_despesa") await db.collection("despesas").doc(a.id).update({ extrato_id: a.t.id });
         else if (a.acao === "pagar_despesa") await db.collection("despesas").doc(a.id).update(a.dados);
@@ -245,6 +257,7 @@ async function main() {
           await db.collection("parcelas").doc(p.id).update({ status: "pago", pago_em: a.t.data, valor_pago: a.t.valor });
           p.status = "pago";
         }
+        await anotar(a);
       } catch (e) { erros.push(`${empresa} ${a.t.id}`); console.log(`    ! não gravou: ${e.message}`); }
     }
   }
