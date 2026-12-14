@@ -1,0 +1,49 @@
+name: Extrato C6 automático
+on:
+  # Horário automático DESLIGADO até a Marô conferir uma simulação. Para ligar, tirar o # das duas linhas abaixo.
+  # schedule:
+  #   - cron: "40 10,14,18,22 * * *"   # 7h40, 11h40, 15h40 e 19h40 (Brasília)
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Quantos dias para trás ler do extrato"
+        default: "7"
+      dry_run:
+        description: "Só simular (mostra o que lançaria, não grava nada no app)"
+        type: boolean
+        default: true
+      lancar_outros:
+        description: "Lançar também o que não bateu com nada (fica marcado 'C6 · conferir' no app)"
+        type: boolean
+        default: true
+concurrency: extrato
+jobs:
+  extrato:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --omit=dev
+      - run: node extrato.js
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          EMPRESAS: "Explorer,Mille Miglia,Overseas"
+          C6_AMBIENTE: producao
+          C6_PROD_EXPLORER_CLIENT_ID: ${{ secrets.C6_PROD_EXPLORER_CLIENT_ID }}
+          C6_PROD_EXPLORER_CLIENT_SECRET: ${{ secrets.C6_PROD_EXPLORER_CLIENT_SECRET }}
+          C6_PROD_EXPLORER_CERT: ${{ secrets.C6_PROD_EXPLORER_CERT }}
+          C6_PROD_EXPLORER_KEY: ${{ secrets.C6_PROD_EXPLORER_KEY }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_ID: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_ID }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_SECRET: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_SECRET }}
+          C6_PROD_MILLE_MIGLIA_CERT: ${{ secrets.C6_PROD_MILLE_MIGLIA_CERT }}
+          C6_PROD_MILLE_MIGLIA_KEY: ${{ secrets.C6_PROD_MILLE_MIGLIA_KEY }}
+          C6_PROD_OVERSEAS_CLIENT_ID: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_ID }}
+          C6_PROD_OVERSEAS_CLIENT_SECRET: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_SECRET }}
+          C6_PROD_OVERSEAS_CERT: ${{ secrets.C6_PROD_OVERSEAS_CERT }}
+          C6_PROD_OVERSEAS_KEY: ${{ secrets.C6_PROD_OVERSEAS_KEY }}
+          DIAS: ${{ inputs.dias || '7' }}
+          ESPERAR_DIAS: "3"
+          # Manual: segue as caixinhas. Automático (quando o horário for ligado): de verdade.
+          LANCAR_OUTROS: ${{ github.event_name == 'workflow_dispatch' && !inputs.lancar_outros && '0' || '1' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}

@@ -230,6 +230,7 @@ async function salvarDespesa(d) {
       confirmar_valor: !!d.confirmar_valor,
       categoria: d.categoria || Financeiro.categoriaDespesa(d),
     };
+    if (d.a_classificar) dados.a_classificar = false; // editou = conferiu
     let novoId = d.id;
     let ehNova = false;
     if (d.id) {
@@ -397,6 +398,7 @@ async function salvarReceita(r) {
   try {
     const fb = window.firebaseDB;
     const dados = { imovel: r.imovel, mes: Number(r.mes), ano: Number(r.ano), valor: Number(r.valor), categoria: r.categoria || Financeiro.categoriaReceita(r) };
+    if (r.a_classificar) dados.a_classificar = false; // editou = conferiu
     let novoId = r.id;
     let ehNova = false;
     if (r.id) {
@@ -1178,7 +1180,7 @@ function renderReceitas(d) {
           </thead>
           <tbody>
             ${receitasFiltradas.map((r, idx) => `<tr class="${idx % 2 === 0 ? 'bg-amber-50/30' : ''}" style="border-bottom:1px solid #e8dfc9">
-              <td class="px-4 py-3"><div class="font-semibold" style="color:#1a3a2a">${escapeHtml(r.imovel)}</div><div class="mt-1">${pillCategoria(Financeiro.categoriaReceita(r))}</div></td>
+              <td class="px-4 py-3"><div class="font-semibold" style="color:#1a3a2a">${escapeHtml(r.imovel)}</div><div class="mt-1 flex gap-2 flex-wrap">${pillCategoria(Financeiro.categoriaReceita(r))}${pillExtratoC6(r)}</div></td>
               <td class="px-4 py-3 text-center num-mono">${MESES[r.mes-1]}/${r.ano}</td>
               <td class="px-4 py-3 text-right num-mono accent font-semibold">${formatBRL(r.valor)}</td>
               <td class="px-4 py-3"><div class="flex gap-2 justify-end items-center">
@@ -1244,6 +1246,7 @@ function renderDespesas(d) {
                   ${dx.recorrente ? '<span class="pill" style="background:#e0e7ff;color:#3730a3;border:1px solid #a5b4fc" title="Despesa recorrente">🔄</span>' : ''}
                   ${dx.pago_por === 'inquilino' ? '<span class="pill" style="background:#dbeafe;color:#1e3a5f;border:1px solid #93c5fd">🏠 Inquilino</span>' : '<span class="pill" style="background:#fef3c7;color:#854d0e;border:1px solid #fde68a">👤 Proprietário</span>'}
                   ${dx.confirmar_valor ? '<span class="pill" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;animation:pulse 2s infinite" title="Confirme o valor — gerada automaticamente">⚠️ Confirmar valor</span>' : ''}
+                  ${pillExtratoC6(dx)}
                 </div>
                 <div class="num-mono font-bold text-base" style="color:#8b3a3a">${formatBRL(dx.valor)}</div>
               </td>
@@ -1998,6 +2001,7 @@ function renderModalDespesa(d) {
         <button onclick="fecharModais()">${icons.x}</button>
       </div>
       <div class="p-6 space-y-4">
+        ${dx.descricao_banco ? `<div class="text-xs rounded-lg p-3" style="background:#f5f3ff;color:#5b21b6">🏦 No extrato do C6${dx.empresa ? ' (' + escapeHtml(dx.empresa) + ')' : ''}: <b>${escapeHtml(dx.descricao_banco)}</b></div>` : ''}
         ${field('Imóvel', `<select id="dp-imovel" class="input">${opcoesImoveis}</select>`)}
         ${field('Tipo de despesa', `<input id="dp-tipo" class="input" list="dp-tipos-list" value="${escapeHtml(dx.tipo || '')}" placeholder="Ex: Carnê Leão, Condomínio, IPTU..."/><datalist id="dp-tipos-list">${tiposCombinados.map(t => `<option value="${escapeHtml(t)}"></option>`).join('')}</datalist>`)}
         <p class="text-xs text-stone-500 -mt-2">💡 Pode digitar uma categoria nova (ex: "Carnê Leão") ou escolher uma existente.</p>
@@ -2037,7 +2041,7 @@ function renderModalDespesa(d) {
 
 function renderModalReceita(d) {
   const r = state.modalReceita;
-  const opcoesImoveis = d.imoveisAtivos.map(i => `<option value="${escapeHtml(i.nome)}" ${r.imovel === i.nome ? 'selected' : ''}>${escapeHtml(i.nome)}</option>`).join('');
+  const opcoesImoveis = d.imoveisAtivos.map(i => `<option value="${escapeHtml(i.nome)}" ${r.imovel === i.nome ? 'selected' : ''}>${escapeHtml(i.nome)}</option>`).join('') + `<option value="Geral" ${r.imovel === 'Geral' ? 'selected' : ''}>Geral da empresa</option>`;
   return `<div class="fixed inset-0 modal-overlay z-50 flex items-center justify-center p-4" onclick="if(event.target===this)fecharModais()">
     <div class="card rounded-xl max-w-lg w-full" style="background:#fdfbf6">
       <div class="flex justify-between items-center p-6 border-b" style="border-color:#e8dfc9">
@@ -2045,6 +2049,7 @@ function renderModalReceita(d) {
         <button onclick="fecharModais()">${icons.x}</button>
       </div>
       <div class="p-6 space-y-4">
+        ${r.descricao_banco ? `<div class="text-xs rounded-lg p-3" style="background:#f5f3ff;color:#5b21b6">🏦 No extrato do C6${r.empresa ? ' (' + escapeHtml(r.empresa) + ')' : ''}: <b>${escapeHtml(r.descricao_banco)}</b></div>` : ''}
         ${field('Imóvel', `<select id="rc-imovel" class="input">${opcoesImoveis}</select>`)}
         <div class="grid grid-cols-2 gap-4">
           ${field('Mês', `<select id="rc-mes" class="input">${MESES.map((m,i) => `<option value="${i+1}" ${r.mes === i+1 ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}
@@ -2937,6 +2942,10 @@ const botao = (rotulo, acao, primario = false, titulo = '') => `<button onclick=
 const abasInternas = (lista, atual, acao) => `<div class="inline-flex rounded-lg p-1 gap-1 flex-wrap" style="background:#ede4d3">${lista.map(x => `<button onclick="${acao}('${x.id}')" class="px-4 py-2 rounded-md text-sm font-semibold whitespace-nowrap" style="${atual === x.id ? 'background:#fdfbf6;color:#1a3a2a;box-shadow:0 1px 2px rgba(0,0,0,.08)' : 'color:#5d4037'}">${x.label}</button>`).join('')}</div>`;
 const titulo = (t, sub, botoes = '') => `<div class="flex justify-between items-center flex-wrap gap-4"><div><h2 class="titulo-serif text-3xl font-bold" style="color:#1a3a2a">${t}</h2>${sub ? `<p class="text-sm text-stone-500">${sub}</p>` : ''}</div><div class="flex gap-2 flex-wrap">${botoes}</div></div>`;
 const opcoesCategoria = (grupo, atual) => Financeiro.PLANO.filter(p => p.grupo === grupo).map(p => `<option value="${p.id}" ${atual === p.id ? 'selected' : ''}>${p.cod} · ${escapeHtml(p.nome)}</option>`).join('');
+// Lançado sozinho pelo robô do extrato C6: "conferir" até alguém editar e salvar (escolher imóvel e conta).
+const pillExtratoC6 = x => x.origem !== 'extrato_c6' ? '' : x.a_classificar
+  ? `<span class="pill" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd" title="Lançado pelo extrato do C6${x.empresa ? ' (' + escapeHtml(x.empresa) + ')' : ''}: ${escapeHtml(x.descricao_banco || '')}. Edite para escolher o imóvel e a conta.">🏦 C6 · conferir</span>`
+  : `<span class="pill" style="background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe" title="Lançado pelo extrato do C6${x.empresa ? ' (' + escapeHtml(x.empresa) + ')' : ''}">🏦 C6</span>`;
 const pillCategoria = id => { const c = Financeiro.conta(id); return c ? `<span class="pill" style="background:#f5f1e8;color:#5d4037;text-transform:none;letter-spacing:0" title="Plano de contas">${c.cod} ${escapeHtml(c.nome)}</span>` : ''; };
 const statusParcela = p => {
   if (p.status === 'pago') return '<span class="pill badge-pago">✓ Recebido</span>';
