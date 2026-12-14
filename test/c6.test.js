@@ -99,3 +99,11 @@ test("Overseas usa C6_OVERSEAS_* e C6_PROD_OVERSEAS_*", () => {
   assert.strictEqual(credenciais("Overseas", quatro("C6_OVERSEAS")).origem, "C6_OVERSEAS");
   assert.strictEqual(credenciais("Overseas", { ...quatro("C6_PROD_OVERSEAS"), C6_AMBIENTE: "producao" }).origem, "C6_PROD_OVERSEAS");
 });
+test("certificado e chave trocados nos segredos são desfeitos", () => {
+  const crypto = require("node:crypto");
+  const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 1024 });
+  const key = privateKey.export({ type: "pkcs1", format: "pem" });
+  const env = { C6_X_CLIENT_ID: "a", C6_X_CLIENT_SECRET: "b", C6_X_CERT: key, C6_X_KEY: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----" };
+  const { cliente } = require("../bancos/c6.js");
+  assert.doesNotThrow(() => cliente("X", env));
+});
