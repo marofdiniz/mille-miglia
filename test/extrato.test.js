@@ -95,3 +95,16 @@ test("nome curto da saída", () => {
   assert.strictEqual(tipoDaSaida({ desc: "IOF ADICIONAL" }), "Juros e IOF (banco)");
   assert.strictEqual(tipoDaSaida({ desc: "PIX ENVIADO · FULANO" }), "PIX ENVIADO · FULANO");
 });
+
+test("marcado como pago à mão (sem data de pagamento) também é reconhecido, sem duplicar", () => {
+  const b = base();
+  b.receitas.push({ id: "r1", imovel: "Lorena", mes: 12, ano: 2026, valor: 3500 });
+  b.despesas.push({ id: "d2", imovel: "Geral", tipo: "Pintor", mes: 12, ano: 2026, dia_venc: 5, valor: 1200, status: "pago" });
+  const a = por(planejarExtrato({ ...b, transacoes: lerExtratoC6(RESPOSTA) }));
+  assert.deepStrictEqual([a["c6:101"].acao, a["c6:101"].id], ["ligar_receita", "r1"]);
+  assert.deepStrictEqual([a["c6:104"].acao, a["c6:104"].id], ["ligar_despesa", "d2"]);
+  // vencimento longe demais: não liga
+  b.despesas[2].dia_venc = 28; b.despesas[2].mes = 12;
+  const a2 = por(planejarExtrato({ ...b, transacoes: lerExtratoC6(RESPOSTA) }));
+  assert.strictEqual(a2["c6:104"].acao, "nova_despesa");
+});

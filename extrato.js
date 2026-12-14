@@ -93,7 +93,15 @@ function planejarExtrato({ transacoes, empresa, imoveis, receitas, despesas, par
   // 1. já lançadas / lançadas à mão
   for (const t of transacoes) {
     if (usados.has(t.id)) { acoes.push({ acao: "ja", t }); continue; }
-    const perto = x => { const d = x.recebido_em || x.pago_em; return d ? Math.abs(dias(t.data, d)) <= 5 : false; };
+    // Data do lançamento: recebido_em/pago_em; quem marcou "Pago" à mão no app não tem essa data, então vale
+    // o vencimento (despesa, até 10 dias) ou o mesmo mês (receita).
+    const perto = x => {
+      const d = x.recebido_em || x.pago_em;
+      if (d) return Math.abs(dias(t.data, d)) <= 5;
+      if (!x.ano || !x.mes) return false;
+      if (x.dia_venc) return Math.abs(dias(t.data, `${x.ano}-${pad(x.mes)}-${pad(Math.min(28, Number(x.dia_venc) || 1))}`)) <= 10;
+      return t.data.slice(0, 7) === `${x.ano}-${pad(x.mes)}`;
+    };
     if (t.valor > 0) {
       const r = receitasEmp.find(r => !r.extrato_id && !ligados.has("r" + r.id) && Math.abs(r2(r.valor) - t.valor) <= 0.01 && perto(r));
       if (r) { ligados.add("r" + r.id); acoes.push({ acao: "ligar_receita", t, id: r.id, rotulo: `${r.imovel} ${pad(r.mes)}/${r.ano}` }); continue; }
