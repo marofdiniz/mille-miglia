@@ -62,9 +62,10 @@ async function homologar(empresa, produtos) {
   // Logo depois de criar, o C6 às vezes responde 422 até o título registrar; tenta por até 5 min.
   const insiste = async fn => {
     let r;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 14; i++) {
       r = await fn();
-      if (r.status !== 422) return r;
+      const pendente = r.status === 422 || (r.status === 400 && /pend[êe]ncia/i.test(r.text || ""));
+      if (!pendente) return r;
       console.log("    (422, registrando; nova tentativa em 30s)");
       await espera(30000);
     }
