@@ -152,5 +152,5 @@ async function main() {
   console.log(dry ? `Simulação: criaria ${nParc} parcela(s).` : `Pronto: ${nParc} parcela(s) criada(s).`);
 }
 
-module.exports = { planejarMes, modelosRecorrentes, somarMes };
+module.exports = { planejarMes, modelosRecorrentes, somarMes, lerContaServico };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });

@@ -94,3 +94,19 @@ Homologação do C6 aprovada (BolePIX). Produção usa credenciais **separadas**
 5. Para valer: rodar sem "Só simular" e, depois, ligar o horário automático em `.github/workflows/cobranca.yml`.
 
 Os segredos `C6_<EMPRESA>_*` (sem PROD) continuam sendo os do sandbox.
+
+## Extrato automático do C6 (`extrato.js`)
+
+Lê o extrato de cada empresa pela API do C6 e faz sozinho o que o botão 🏦 Conferir extrato faz:
+
+- entrada que bate com parcela de contrato → baixa da parcela; com o aluguel de um imóvel → receita do aluguel;
+- saída que bate com despesa pendente (valor exato, vencimento perto) → despesa marcada como paga;
+- já lançado à mão ou pelo robô de cobrança (mesmo valor, data até 5 dias) → só liga, não duplica;
+- o resto → despesa paga / receita em "Geral", com a etiqueta **🏦 C6 · conferir**. Editar e salvar tira a etiqueta.
+- Imóvel com boleto do robô de cobrança em aberto: espera 3 dias para a baixa vir pelo boleto.
+
+Cada movimentação é lançada uma vez só (`extrato_id = "c6:<id do C6>"`). Precisa da permissão **Extrato**
+(`statement.read`) na chave de produção de cada empresa (Web Banking › Integrações via API).
+
+Actions › **Extrato C6 automático** › Run workflow com "Só simular" marcado mostra o que seria lançado.
+Depois de conferir, ligar o horário em `.github/workflows/extrato.yml`.
