@@ -48,7 +48,12 @@ function cliente(empresa, env = process.env) {
   const cred = credenciais(empresa, env);
   if (cred.faltam) throw new Error(`Faltam os segredos ${cred.faltam.join(", ")} para usar o C6 pela ${empresa}.`);
   const host = HOSTS[ambiente(env)];
-  const cert = pem(cred.CERT), key = pem(cred.KEY);
+  let cert = pem(cred.CERT), key = pem(cred.KEY);
+  // Segredos colados trocados (chave no _CERT e certificado no _KEY): desfaz a troca.
+  if (/PRIVATE KEY/.test(cert) && /CERTIFICATE/.test(key) && !/CERTIFICATE/.test(cert)) {
+    console.log(`  ! ${cred.origem}_CERT e ${cred.origem}_KEY estão trocados; usei cada um no lugar certo.`);
+    [cert, key] = [key, cert];
+  }
   if (!cert.includes("BEGIN")) throw new Error(`O segredo ${cred.origem}_CERT não parece um certificado (.crt): falta a linha -----BEGIN ...-----.`);
   if (!key.includes("BEGIN")) throw new Error(`O segredo ${cred.origem}_KEY não parece uma chave (.key): falta a linha -----BEGIN ...-----.`);
   const agent = new https.Agent({ cert, key, keepAlive: true });
@@ -85,10 +90,10 @@ function cliente(empresa, env = process.env) {
     tok = { access_token: r.json.access_token, scope: r.json.scope || "", expires_in: r.json.expires_in, expira: Date.now() + (Number(r.json.expires_in || 300) - 30) * 1000 };
     return tok;
   }
-  async function chamar(method, path, corpo) {
+  async function chamar(method, path, corpo, { headers: extra = {} } = {}) {
     const t = await token();
     const headers = { Authorization: `Bearer ${t.access_token}`, Accept: "application/json",
-      "partner-software-name": "PJ Gestao de Imoveis", "partner-software-version": "1.0" };
+      "partner-software-name": "PJ Gestao de Imoveis", "partner-software-version": "1.0", ...extra };
     let body = null;
     if (corpo !== undefined) { body = JSON.stringify(corpo); headers["Content-Type"] = "application/json"; headers["Content-Length"] = Buffer.byteLength(body); }
     return request(method, path, { headers, body });

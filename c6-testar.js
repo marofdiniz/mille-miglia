@@ -5,9 +5,24 @@
 // Nunca imprime segredo nem token.
 // Empresa sem nenhuma credencial no ambiente escolhido é pulada (aviso), não conta como falha.
 //   EMPRESAS="Explorer,Mille Miglia,Overseas"  C6_AMBIENTE=sandbox|producao
-const { cliente, criar, credenciais } = require("./bancos/c6.js");
+const { cliente, criar, credenciais, pem } = require("./bancos/c6.js");
 
 const ymd = d => d.toISOString().slice(0, 10);
+
+// Mostra só o formato dos segredos CERT e KEY (tipo de cada bloco PEM e tamanho), nunca o conteúdo.
+function diagnosticoPem(cred) {
+  if (cred.faltam) return;
+  const crypto = require("node:crypto");
+  for (const k of ["CERT", "KEY"]) {
+    const txt = String(cred[k] || "");
+    const tipos = (txt.match(/-----BEGIN [^-]+-----/g) || []).map(x => x.replace(/-/g, "").trim());
+    let ok = "";
+    try { k === "CERT" ? new crypto.X509Certificate(pem(txt)) : crypto.createPrivateKey(pem(txt)); ok = "lido ok"; }
+    catch (e) { ok = `não lido (${e.message.split("\n")[0]})`; }
+    const extra = /Proc-Type|ENCRYPTED/.test(txt) ? " · parece protegido por senha" : "";
+    console.log(`    ${cred.origem}_${k}: ${txt.length} caracteres · blocos: ${tipos.join(", ") || "nenhum"} · ${ok}${extra}`);
+  }
+}
 
 async function testar(empresa) {
   console.log(`\n== ${empresa} ==`);
@@ -18,7 +33,7 @@ async function testar(empresa) {
     return null;
   }
   try { c = cliente(empresa); }
-  catch (e) { console.log(`  ✗ ${e.message}`); return false; }
+  catch (e) { console.log(`  ✗ ${e.message}`); diagnosticoPem(cred); return false; }
   console.log(`  Ambiente: ${c.ambiente} (${c.host}) · credenciais: ${c.origem}_*`);
   try {
     const t = await c.token();
@@ -26,9 +41,11 @@ async function testar(empresa) {
     const escopos = t.scope.split(/\s+/).filter(Boolean);
     const cobranca = escopos.filter(s => /bankslip|pix|cob/i.test(s));
     console.log(`  Permissões de cobrança: ${cobranca.join(", ") || "nenhuma (pedir ao C6 boleto/Pix)"}`);
+    console.log(`  Todas as permissões: ${escopos.join(", ")}`);
     console.log(`  Chave Pix para o boleto: ${c.pixChave ? "cadastrada" : "não cadastrada (boleto sai sem Pix)"}`);
   } catch (e) {
     console.log(`  ✗ ${e.message}`);
+    if (/PEM|key|certificate|asn1|decoder/i.test(e.message)) diagnosticoPem(cred);
     if (e.detalhe) console.log("    Resposta do C6:", typeof e.detalhe === "string" ? e.detalhe : JSON.stringify(e.detalhe));
     return false;
   }
