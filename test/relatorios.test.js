@@ -23,6 +23,18 @@ test("mensal soma só o que é da empresa e lista as contas em aberto", () => {
   assert.match(r.html, /Condomínio – Paulista/);
   assert.doesNotMatch(r.html, /Luz – Paulista/);
 });
+test("mensal separa receitas, impostos e custos e mostra o resultado líquido", () => {
+  const desp = [...despesas,
+    { imovel: "Paulista", tipo: "Carnê Leão", mes: 10, ano: 2026, dia_venc: 30, valor: 300, status: "pendente" },
+    { imovel: "Geral", tipo: "Consórcio", mes: 10, ano: 2026, dia_venc: 20, valor: 400, status: "pago" },
+  ];
+  const r = montarMensal({ F, receitas, despesas: desp, parcelas: [], mes: 10, ano: 2026, hoje: "2026-11-15" });
+  assert.deepStrictEqual([r.resumo.totRec, r.resumo.totImp, r.resumo.totCustos, r.resumo.liquido], [5000, 300, 1200, 3500]);
+  assert.match(r.html, /\(−\) Impostos/);
+  assert.match(r.html, /Resultado líquido/);
+  assert.match(r.assunto, /resultado líquido R\$\s3\.500,00/);
+  assert.doesNotMatch(r.log, /R\$/);
+});
 test("lembrete pega o que vence nos próximos dias e o vencido", () => {
   const r = montarLembrete({ F, despesas, parcelas: [], hoje: "2026-11-18", dias: 3 });
   assert.match(r.html, /IPTU – Paulista/);

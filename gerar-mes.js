@@ -101,11 +101,22 @@ function lerContaServico(txt) {
   throw new Error("O segredo FIREBASE_SERVICE_ACCOUNT não é um JSON válido. Abra o arquivo baixado do Firebase no Bloco de Notas e cole o conteúdo inteiro, começando em { e terminando em }.");
 }
 
+// A conta de serviço tem que ser do Firebase deste app. Em 2026-12 o segredo foi trocado pelo de outro
+// projeto (Daytona) e os robôs passaram a ler um banco quase vazio sem dar erro nenhum.
+const PROJETO = "mille-miglia-32367";
+function conferirProjeto(conta) {
+  const esperado = process.env.FIREBASE_PROJETO || PROJETO;
+  if (conta.project_id !== esperado)
+    throw new Error(`O segredo FIREBASE_SERVICE_ACCOUNT é do projeto Firebase "${conta.project_id}", mas este app usa "${esperado}". ` +
+      `Baixe a chave em console.firebase.google.com › projeto ${esperado} › Configurações do projeto › Contas de serviço › Gerar nova chave privada, e cole o arquivo inteiro no segredo.`);
+  return conta;
+}
+
 async function main() {
   const dry = process.env.DRY_RUN === "1";
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("Falta o segredo FIREBASE_SERVICE_ACCOUNT.");
   const admin = require("firebase-admin");
-  const conta = lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT);
+  const conta = conferirProjeto(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT));
   admin.initializeApp({ credential: admin.credential.cert(conta) });
   const db = admin.firestore();
 
@@ -152,5 +163,5 @@ async function main() {
   console.log(dry ? `Simulação: criaria ${nParc} parcela(s).` : `Pronto: ${nParc} parcela(s) criada(s).`);
 }
 
-module.exports = { planejarMes, modelosRecorrentes, somarMes, lerContaServico };
+module.exports = { planejarMes, modelosRecorrentes, somarMes, lerContaServico, conferirProjeto, PROJETO };
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });

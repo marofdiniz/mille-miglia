@@ -33,3 +33,9 @@ test("despesa geral da empresa e categoria seguem no robô", () => {
   const n = planejarMes([{ imovel: "Geral", tipo: "Sistema", mes: 10, ano: 2026, valor: 99, recorrente: true, categoria: "desp_fixas" }], im, { mes: 11, ano: 2026 });
   assert.deepStrictEqual(n.map(x => [x.imovel, x.categoria]), [["Geral", "desp_fixas"]]);
 });
+
+test("conta de serviço de outro projeto Firebase é recusada", () => {
+  const { conferirProjeto } = require("../gerar-mes.js");
+  assert.throws(() => conferirProjeto({ project_id: "daytona-d4af5" }), /mille-miglia-32367/);
+  assert.deepStrictEqual(conferirProjeto({ project_id: "mille-miglia-32367" }), { project_id: "mille-miglia-32367" });
+});
