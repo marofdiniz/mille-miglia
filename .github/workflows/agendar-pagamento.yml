@@ -1,0 +1,42 @@
+name: Agendar pagamento C6
+on:
+  workflow_dispatch:
+    inputs:
+      empresa:
+        description: "Empresa pagadora"
+        default: "Mille Miglia"
+      linha_digitavel:
+        description: "Linha digitável do boleto (47 dígitos)"
+        required: true
+      valor:
+        description: "Valor esperado (confere com o boleto)"
+        required: true
+      descricao:
+        description: "Descrição do pagamento"
+        default: "Pagamento agendado via API"
+jobs:
+  agendar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node agendar-pagamento.js
+        env:
+          EMPRESA: ${{ inputs.empresa }}
+          LINHA_DIGITAVEL: ${{ inputs.linha_digitavel }}
+          VALOR: ${{ inputs.valor }}
+          DESCRICAO: ${{ inputs.descricao }}
+          C6_AMBIENTE: producao
+          C6_PROD_EXPLORER_CLIENT_ID: ${{ secrets.C6_PROD_EXPLORER_CLIENT_ID }}
+          C6_PROD_EXPLORER_CLIENT_SECRET: ${{ secrets.C6_PROD_EXPLORER_CLIENT_SECRET }}
+          C6_PROD_EXPLORER_CERT: ${{ secrets.C6_PROD_EXPLORER_CERT }}
+          C6_PROD_EXPLORER_KEY: ${{ secrets.C6_PROD_EXPLORER_KEY }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_ID: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_ID }}
+          C6_PROD_MILLE_MIGLIA_CLIENT_SECRET: ${{ secrets.C6_PROD_MILLE_MIGLIA_CLIENT_SECRET }}
+          C6_PROD_MILLE_MIGLIA_CERT: ${{ secrets.C6_PROD_MILLE_MIGLIA_CERT }}
+          C6_PROD_MILLE_MIGLIA_KEY: ${{ secrets.C6_PROD_MILLE_MIGLIA_KEY }}
+          C6_PROD_OVERSEAS_CLIENT_ID: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_ID }}
+          C6_PROD_OVERSEAS_CLIENT_SECRET: ${{ secrets.C6_PROD_OVERSEAS_CLIENT_SECRET }}
+          C6_PROD_OVERSEAS_CERT: ${{ secrets.C6_PROD_OVERSEAS_CERT }}
+          C6_PROD_OVERSEAS_KEY: ${{ secrets.C6_PROD_OVERSEAS_KEY }}
