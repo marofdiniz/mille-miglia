@@ -206,6 +206,9 @@ async function main() {
   const [receitas, despesas, parcelas] = await Promise.all([ler("receitas"), ler("despesas"), ler("parcelas")]);
   const F = carregarFinanceiro();
   const hoje = hojeSP();
+  const tipos = l => [...new Set(l.map(x => `${typeof x.mes}/${typeof x.ano}`))].join(",");
+  console.log(`DIAG projeto ${admin.app().options.credential.projectId}: receitas ${receitas.length} (${tipos(receitas)}), despesas ${despesas.length} (${tipos(despesas)}), parcelas ${parcelas.length}; ` +
+    `meses com receita: ${[...new Set(receitas.map(r => `${r.ano}-${r.mes}`))].sort().slice(-6).join(" ")}`);
 
   let email;
   if (tipo === "mensal") {
