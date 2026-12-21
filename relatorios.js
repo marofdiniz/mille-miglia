@@ -200,15 +200,12 @@ async function main() {
   const dry = process.env.DRY_RUN === "1";
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("Falta o segredo FIREBASE_SERVICE_ACCOUNT.");
   const admin = require("firebase-admin");
-  admin.initializeApp({ credential: admin.credential.cert(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+  admin.initializeApp({ credential: admin.credential.cert(require("./gerar-mes.js").conferirProjeto(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT))) });
   const db = admin.firestore();
   const ler = async c => (await db.collection(c).get()).docs.map(d => ({ id: d.id, ...d.data() }));
   const [receitas, despesas, parcelas] = await Promise.all([ler("receitas"), ler("despesas"), ler("parcelas")]);
   const F = carregarFinanceiro();
   const hoje = hojeSP();
-  const tipos = l => [...new Set(l.map(x => `${typeof x.mes}/${typeof x.ano}`))].join(",");
-  console.log(`DIAG projeto ${admin.app().options.credential.projectId}: receitas ${receitas.length} (${tipos(receitas)}), despesas ${despesas.length} (${tipos(despesas)}), parcelas ${parcelas.length}; ` +
-    `meses com receita: ${[...new Set(receitas.map(r => `${r.ano}-${r.mes}`))].sort().slice(-6).join(" ")}`);
 
   let email;
   if (tipo === "mensal") {
