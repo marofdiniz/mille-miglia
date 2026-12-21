@@ -1,8 +1,8 @@
 name: Extrato C6 automático
 on:
-  # Horário automático DESLIGADO até a Marô conferir uma simulação. Para ligar, tirar o # das duas linhas abaixo.
-  # schedule:
-  #   - cron: "40 10,14,18,22 * * *"   # 7h40, 11h40, 15h40 e 19h40 (Brasília)
+  # Ligado em 21/12/2026 (Marô: "só daqui para frente"): lê os últimos 7 dias a cada rodada, de verdade.
+  schedule:
+    - cron: "40 10,14,18,22 * * *"   # 7h40, 11h40, 15h40 e 19h40 (Brasília)
   workflow_dispatch:
     inputs:
       dias:
