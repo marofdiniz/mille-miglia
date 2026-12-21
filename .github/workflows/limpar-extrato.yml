@@ -1,0 +1,24 @@
+name: Limpar extrato C6 do projeto errado
+on:
+  workflow_dispatch:
+    inputs:
+      projeto:
+        description: "Projeto Firebase onde o robô gravou por engano (a conta de serviço tem que ser dele)"
+        default: "daytona-d4af5"
+      dry_run:
+        description: "Só listar (não apaga)"
+        type: boolean
+        default: true
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --omit=dev
+      - run: node tools/limpar-extrato-c6.js
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJETO_ESPERADO: ${{ inputs.projeto }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
