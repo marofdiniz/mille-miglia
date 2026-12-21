@@ -190,9 +190,9 @@ async function main() {
   if (!process.env.C6_AMBIENTE) process.env.C6_AMBIENTE = "producao";
   const { cliente, credenciais } = require("./bancos/c6.js");
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("Falta o segredo FIREBASE_SERVICE_ACCOUNT.");
-  const { lerContaServico } = require("./gerar-mes.js");
+  const { lerContaServico, conferirProjeto } = require("./gerar-mes.js");
   const admin = require("firebase-admin");
-  admin.initializeApp({ credential: admin.credential.cert(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+  admin.initializeApp({ credential: admin.credential.cert(conferirProjeto(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT))) });
   const db = admin.firestore();
   const Conciliacao = carregarBloco("CONCILIAÇÃO COM EXTRATO", "Conciliacao");
   const Financeiro = carregarBloco("FINANCEIRO", "Financeiro");

@@ -3,13 +3,15 @@
 // quando o banco passou a exigir login (o Firestore respondia 403 desde 2026-11-03).
 // Aqui o robô usa a conta de serviço do Firebase, como o Robô do mês, e não depende das regras.
 //
-//   TIPO=mensal    todo dia 15: resumo do mês anterior (receitas, despesas, resultado por imóvel),
+//   TIPO=mensal    todo dia 15: resumo do mês anterior (receitas, impostos, custos e resultado líquido,
+//                  também por imóvel),
 //                  contas a pagar do mês atual e aluguéis em atraso.
 //   TIPO=lembrete  todo dia: contas que vencem nos próximos dias ou já venceram (só manda se houver).
 //
 // Variáveis de ambiente:
 //   FIREBASE_SERVICE_ACCOUNT  JSON da conta de serviço do Firebase
-//   RESEND_API_KEY            chave do Resend (envio de e-mail)
+//   RESEND_API_KEY            chave do Resend (envio de e-mail). Sem domínio verificado no Resend, o e-mail
+//                             só pode ir para o dono da conta: o robô manda só para ele e avisa no log.
 //   RELATORIO_PARA            e-mail(s) de destino, separados por vírgula
 //   RELATORIO_DE              (opcional) remetente, padrão "PJ Gestão de Imóveis <onboarding@resend.dev>"
 //   MES / ANO                 (opcional, mensal) mês do resumo; padrão: mês anterior
@@ -42,9 +44,14 @@ function carregarFinanceiro() {
   return new Function("module", bloco + "\nreturn Financeiro;")({});
 }
 
-function tabela(cab, linhas, rodape) {
+// Linha cujo 1º texto começa com dois espaços é detalhe (recuada, cinza); com grupos=true as outras ficam em negrito.
+function tabela(cab, linhas, rodape, grupos = false) {
   const th = cab.map((c, i) => `<th style="text-align:${i ? "right" : "left"};padding:6px 8px;border-bottom:2px solid #1a3a2a;font-size:13px">${esc(c)}</th>`).join("");
-  const tr = l => `<tr>${l.map((c, i) => `<td style="text-align:${i ? "right" : "left"};padding:5px 8px;border-bottom:1px solid #e5e7eb;font-size:13px">${esc(c)}</td>`).join("")}</tr>`;
+  const tr = l => {
+    const sub = String(l[0]).startsWith("  ");
+    const extra = sub ? "color:#666;padding-left:24px;" : grupos ? "font-weight:bold;" : "";
+    return `<tr>${l.map((c, i) => `<td style="text-align:${i ? "right" : "left"};padding:5px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;${i && sub ? "color:#666;" : !i ? extra : grupos && !sub ? "font-weight:bold;" : ""}">${esc(sub && !i ? String(c).trim() : c)}</td>`).join("")}</tr>`;
+  };
   const tf = rodape ? `<tr>${rodape.map((c, i) => `<td style="text-align:${i ? "right" : "left"};padding:6px 8px;font-weight:bold;font-size:13px">${esc(c)}</td>`).join("")}</tr>` : "";
   return `<table style="border-collapse:collapse;width:100%;margin:6px 0 18px">${th ? `<tr>${th}</tr>` : ""}${linhas.map(tr).join("")}${tf}</table>`;
 }
@@ -61,15 +68,26 @@ function montarMensal({ F, receitas, despesas, parcelas, mes, ano, hoje }) {
   const doMes = x => x.ano === ano && x.mes === mes;
   const recMes = receitas.filter(r => doMes(r) && !F.ehTerceiros(r, false));
   const despMes = despesas.filter(d => doMes(d) && F.despesaDaEmpresa(d));
-  const porImovel = {};
-  for (const r of recMes) (porImovel[r.imovel || "Geral"] ??= { rec: 0, desp: 0 }).rec += Number(r.valor || 0);
-  for (const d of despMes) (porImovel[d.imovel || "Geral"] ??= { rec: 0, desp: 0 }).desp += Number(d.valor || 0);
-  const linhasIm = Object.entries(porImovel).sort(([a], [b]) => a.localeCompare(b, "pt-BR"))
-    .map(([im, v]) => [im, brl(v.rec), brl(v.desp), brl(v.rec - v.desp)]);
-  const totRec = r2(recMes.reduce((s, r) => s + Number(r.valor || 0), 0));
-  const totDesp = r2(despMes.reduce((s, d) => s + Number(d.valor || 0), 0));
+  const ehImposto = d => F.categoriaDespesa(d) === "desp_impostos";
+
+  // Receitas, impostos e custos separados (mesmas regras da DRE do app).
+  const dre = F.dre(receitas, despesas, { ano, mes });
+  const t = dre.totais;
+  const totRec = t.receitaBruta, totImp = t.impostos;
+  const totCustos = r2(t.custos + t.operacionais + t.financeiro);
+  const liquido = t.resultado;
+  const totDesp = r2(totImp + totCustos);
+  const comValor = l => l.filter(x => x.valor);
+  const linhasRec = comValor(dre.receitaBruta).map(x => [`  ${x.nome}`, brl(x.valor)]);
+  const linhasCus = comValor([...dre.custos, ...dre.operacionais, ...dre.financeiro]).map(x => [`  ${x.nome}`, brl(x.valor)]);
   const pagas = r2(despMes.filter(d => d.status === "pago").reduce((s, d) => s + Number(d.valor || 0), 0));
-  const dre = F.dre(receitas, despesas, { ano, mes }).totais;
+
+  const porImovel = {};
+  const im = x => (porImovel[x.imovel || "Geral"] ??= { rec: 0, cus: 0, imp: 0 });
+  for (const r of recMes) im(r).rec += Number(r.valor || 0);
+  for (const d of despMes) im(d)[ehImposto(d) ? "imp" : "cus"] += Number(d.valor || 0);
+  const linhasIm = Object.entries(porImovel).sort(([a], [b]) => a.localeCompare(b, "pt-BR"))
+    .map(([nome, v]) => [nome, brl(v.rec), brl(v.cus), brl(v.imp), brl(v.rec - v.cus - v.imp)]);
 
   const [ha, hm] = hoje.split("-").map(Number);
   const pend = aPagar(F, despesas).filter(d => d.ano < ha || (d.ano === ha && d.mes <= hm))
@@ -81,14 +99,16 @@ function montarMensal({ F, receitas, despesas, parcelas, mes, ano, hoje }) {
   let corpo = p(`Resumo de <b>${nomeMes}</b> e o que está em aberto até hoje (${fmtData(hoje)}).`);
   corpo += h2(`Resultado de ${nomeMes}`);
   corpo += tabela(["", "Valor"], [
-    ["Receitas", brl(totRec)],
-    ["Despesas da empresa", brl(totDesp)],
-    ["  pagas", brl(pagas)],
-    ["  ainda em aberto", brl(totDesp - pagas)],
-  ], ["Resultado (receitas − despesas)", brl(totRec - totDesp)]);
-  if (dre.margem !== null) corpo += p(`Resultado da DRE: ${brl(dre.resultado)} (margem ${String(dre.margem).replace(".", ",")}%).`);
+    ["Receitas", brl(totRec)], ...linhasRec,
+    ["(−) Impostos", brl(totImp)],
+    ["(−) Custos e despesas", brl(totCustos)], ...linhasCus,
+  ], ["Resultado líquido", brl(liquido)], true);
+  const margem = totRec > 0 ? `margem líquida ${String(r2(liquido / totRec * 100)).replace(".", ",")}% · ` : "";
+  corpo += p(`${margem}dos ${brl(totDesp)} de impostos e custos, ${brl(pagas)} já foram pagos e ${brl(totDesp - pagas)} estão em aberto.`);
   corpo += h2("Por imóvel");
-  corpo += linhasIm.length ? tabela(["Imóvel", "Receitas", "Despesas", "Resultado"], linhasIm) : p("Nenhum lançamento no mês.");
+  corpo += linhasIm.length
+    ? tabela(["Imóvel", "Receitas", "Custos", "Impostos", "Líquido"], linhasIm, ["Total", brl(totRec), brl(totCustos), brl(totImp), brl(liquido)])
+    : p("Nenhum lançamento no mês.");
   corpo += h2(`Contas a pagar em aberto (${pend.length})`);
   corpo += pend.length
     ? tabela(["Conta", "Vencimento", "Valor"], pend.map(d => [`${d.tipo} – ${d.imovel}`, fmtData(d.venc) + (d.venc < hoje ? " ⚠ vencida" : ""), brl(d.valor)]), ["Total", "", brl(totPend)])
@@ -97,8 +117,9 @@ function montarMensal({ F, receitas, despesas, parcelas, mes, ano, hoje }) {
     corpo += h2(`Aluguéis em atraso (${inad.lista.length})`);
     corpo += tabela(["Parcela", "Atraso", "Valor"], inad.lista.map(x => [`${x.descricao || "Parcela"} – ${x.imovel || ""}`, `${x.atraso} dia(s)`, brl(x.valor)]), ["Total", "", brl(inad.total)]);
   }
-  const assunto = `Relatório mensal – ${nomeMes} (resultado ${brl(totRec - totDesp)})`;
-  return { assunto, html: moldura(`Relatório de ${nomeMes}`, corpo), resumo: { totRec, totDesp, pendentes: pend.length, atrasados: inad.lista.length } };
+  const assunto = `Relatório mensal – ${nomeMes} (resultado líquido ${brl(liquido)})`;
+  return { assunto, html: moldura(`Relatório de ${nomeMes}`, corpo), log: `Relatório mensal – ${nomeMes}: ${recMes.length} receita(s), ${despMes.length} despesa(s) no mês, ${pend.length} conta(s) em aberto`,
+    resumo: { totRec, totImp, totCustos, totDesp, liquido, pendentes: pend.length, atrasados: inad.lista.length } };
 }
 
 function montarLembrete({ F, despesas, parcelas, hoje, dias = 3 }) {
@@ -126,14 +147,25 @@ async function enviar({ assunto, html }) {
   if (!para.length) throw new Error("Falta o segredo RELATORIO_PARA (e-mail de destino).");
   if (!process.env.RESEND_API_KEY) throw new Error("Falta o segredo RESEND_API_KEY.");
   const de = process.env.RELATORIO_DE || "PJ Gestão de Imóveis <onboarding@resend.dev>";
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: de, to: para, subject: assunto, html }),
-  });
-  const txt = await r.text();
-  if (!r.ok) throw new Error(`Resend respondeu ${r.status}: ${txt}`);
-  console.log(`E-mail enviado para ${para.length} destinatário(s): ${txt}`);
+  const mandar = async to => {
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: de, to, subject: assunto, html }),
+    });
+    return { ok: r.ok, status: r.status, txt: await r.text() };
+  };
+  let r = await mandar(para);
+  // Sem domínio verificado, o Resend só entrega para o e-mail do dono da conta (era assim no site antigo).
+  // Em vez de não mandar para ninguém, manda só para ele e avisa no log.
+  const dono = r.status === 403 && (r.txt.match(/own email address \(([^)\s]+@[^)\s]+)\)/) || [])[1];
+  if (dono) {
+    console.log(`Aviso: o Resend só deixa mandar para o e-mail do dono da conta, porque não há domínio verificado. ` +
+      `Mandando só para ele. Para mandar para os outros destinatários, verifique um domínio em resend.com/domains e ponha um remetente desse domínio no segredo RELATORIO_DE.`);
+    r = await mandar([dono]);
+  }
+  if (!r.ok) throw new Error(`Resend respondeu ${r.status}: ${r.txt}`);
+  console.log(`E-mail enviado para ${dono ? 1 : para.length} destinatário(s).`);
 }
 
 // Aceita o JSON da conta de serviço mesmo colado em formato de tabela (nome<TAB>valor por linha),
@@ -168,7 +200,7 @@ async function main() {
   const dry = process.env.DRY_RUN === "1";
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new Error("Falta o segredo FIREBASE_SERVICE_ACCOUNT.");
   const admin = require("firebase-admin");
-  admin.initializeApp({ credential: admin.credential.cert(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+  admin.initializeApp({ credential: admin.credential.cert(require("./gerar-mes.js").conferirProjeto(lerContaServico(process.env.FIREBASE_SERVICE_ACCOUNT))) });
   const db = admin.firestore();
   const ler = async c => (await db.collection(c).get()).docs.map(d => ({ id: d.id, ...d.data() }));
   const [receitas, despesas, parcelas] = await Promise.all([ler("receitas"), ler("despesas"), ler("parcelas")]);
@@ -186,8 +218,9 @@ async function main() {
     if (!email) { console.log("Nada vencendo nem atrasado. Nenhum e-mail enviado."); return; }
   } else throw new Error(`TIPO desconhecido: ${tipo}`);
 
-  console.log(`Assunto: ${email.assunto}`);
-  if (dry) { console.log("Simulação: e-mail não enviado.\n" + email.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")); return; }
+  // O repositório é público e o log das Actions também: aqui não vão valores, só contagens.
+  console.log(email.log || email.assunto);
+  if (dry) { console.log("Simulação: e-mail não enviado."); return; }
   await enviar(email);
 }
 

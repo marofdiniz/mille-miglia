@@ -57,7 +57,8 @@ cria como pendente com "confirmar valor" e nunca duplica. Também cria as parcel
 desses meses (mesma regra do botão "🔄 Gerar parcelas", lida do próprio `index.html`).
 
 Segredo necessário (Settings › Secrets and variables › Actions): `FIREBASE_SERVICE_ACCOUNT`, o JSON da conta de
-serviço do Firebase (Configurações do projeto › Contas de serviço › Gerar nova chave privada).
+serviço do Firebase do projeto **mille-miglia-32367** (Configurações do projeto › Contas de serviço › Gerar nova chave
+privada). Todos os robôs param com erro se a chave for de outro projeto.
 
 Para testar sem criar nada: Actions › Robô do mês › Run workflow, com "Só simular" marcado.
 
@@ -66,12 +67,14 @@ Para testar sem criar nada: Actions › Robô do mês › Run workflow, com "Só
 GitHub Actions › "Relatórios por e-mail". Usa a conta de serviço do Firebase (como o Robô do mês),
 então funciona com o banco fechado por login. Substitui as funções do site Netlify `millemigliarelatorios`.
 
-- **Dia 15, 8h**: relatório mensal do mês anterior (receitas, despesas e resultado por imóvel,
-  contas a pagar em aberto, aluguéis em atraso).
+- **Dia 15, 8h**: relatório mensal do mês anterior: receitas, (−) impostos, (−) custos e despesas e
+  resultado líquido, o mesmo por imóvel, contas a pagar em aberto e aluguéis em atraso.
 - **Todo dia, 8h**: lembrete de contas que vencem nos próximos 3 dias ou já venceram (só envia se houver).
 
 Segredos (Settings › Secrets and variables › Actions): `RESEND_API_KEY`, `RELATORIO_PARA`
 (e-mails separados por vírgula) e, opcional, `RELATORIO_DE` (remetente de um domínio verificado no Resend).
+Sem domínio verificado, o Resend só entrega para o e-mail do dono da conta: o robô manda só para ele e avisa no log.
+O log das Actions é público (repositório público), por isso não mostra valores.
 Para reenviar um mês: Run workflow, tipo "mensal", mês e ano.
 
 ## Testes
