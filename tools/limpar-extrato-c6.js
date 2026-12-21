@@ -11,17 +11,20 @@ async function main() {
   const admin = require("firebase-admin");
   admin.initializeApp({ credential: admin.credential.cert(conta) });
   const db = admin.firestore();
+  // Só o que o nosso robô anotou na coleção extrato_c6 (ids "c6:..."), para não tocar em nada da própria Daytona.
+  const e = await db.collection("extrato_c6").get();
+  const nossos = new Set(e.docs.map(d => d.id));
   let n = 0;
   for (const col of ["receitas", "despesas"]) {
     const s = await db.collection(col).where("origem", "==", "extrato_c6").get();
     for (const d of s.docs) {
       const x = d.data();
+      if (!nossos.has(x.extrato_id)) { console.log(`pulei ${col}/${d.id}: extrato_id ${x.extrato_id} não é do robô`); continue; }
       console.log(`${dry ? "(simulação) " : ""}apagar ${col}/${d.id}: ${x.empresa || ""} ${x.recebido_em || x.pago_em || ""} R$ ${x.valor} ${x.descricao_banco || x.tipo || ""}`);
       if (!dry) await d.ref.delete();
       n++;
     }
   }
-  const e = await db.collection("extrato_c6").get();
   for (const d of e.docs) { if (!dry) await d.ref.delete(); }
   console.log(`${dry ? "Simulação: " : ""}${n} lançamento(s) e ${e.size} anotação(ões) do robô ${dry ? "seriam apagados" : "apagados"} no projeto ${conta.project_id}.`);
 }
