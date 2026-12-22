@@ -45,3 +45,15 @@ test("empresa do imóvel casa sem diferença de maiúsculas e espaços", () => {
   assert.strictEqual(p.criar.length, 1, JSON.stringify(p));
   assert.strictEqual(p.pulados.length, 0);
 });
+
+test("explica no log por que cada imóvel não gerou boleto", () => {
+  const { planejar } = require("../cobranca.js");
+  const ok = { empresa: "Explorer", inquilino: "X", inquilino_doc: "12345678901", aluguel: 1000, cep: "01310100", bairro: "B", cidade: "SP", uf: "SP", endereco: "R" };
+  const p = planejar({
+    hoje: "2026-12-22", empresas: { Explorer: "c6" }, cobrancas: [], receitas: [],
+    imoveis: [{ id: "a", nome: "A", ...ok, cobranca_auto: true, dia_vencimento: 5 }, { id: "b", nome: "B", ...ok }],
+  });
+  assert.strictEqual(p.criar.length, 0);
+  assert.match(p.ignorados.find(x => x.imovel === "A").motivo, /05\/01: boleto sai em 26\/12/);
+  assert.match(p.ignorados.find(x => x.imovel === "B").motivo, /desligada/);
+});
