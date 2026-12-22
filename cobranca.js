@@ -58,7 +58,7 @@ function faltando(im) {
 // Decide o que fazer nesta rodada. Não fala com banco nem banco de dados: só planeja.
 //   empresas: { "Explorer": "c6" }
 function planejar({ imoveis, cobrancas, receitas, hoje, diasAntes = 10, empresas }) {
-  const criar = [], cancelar = [], pulados = [];
+  const criar = [], cancelar = [], pulados = [], ignorados = [];
   const porId = Object.fromEntries(cobrancas.map(c => [c.id, c]));
   const temReceita = (im, mes, ano) => receitas.some(r => r.imovel === im.nome && r.mes === mes && r.ano === ano && r.origem !== "cobranca");
 
@@ -79,21 +79,26 @@ function planejar({ imoveis, cobrancas, receitas, hoje, diasAntes = 10, empresas
   const limite = somarDias(hoje, diasAntes);
   const [ya, ma] = hoje.split("-").map(Number);
   const meses = [{ mes: ma, ano: ya }, ma === 12 ? { mes: 1, ano: ya + 1 } : { mes: ma + 1, ano: ya }];
+  const fmt = iso => iso.split("-").reverse().slice(0, 2).join("/");
   for (const im of imoveis) {
-    if (!im.cobranca_auto || im.status === "vago" || im.status === "proprio") continue;
+    // Só o nome do imóvel e datas vão para o log (o repositório é público: nada do inquilino).
+    if (!im.cobranca_auto) { ignorados.push({ imovel: im.nome, motivo: "cobrança automática desligada" }); continue; }
+    if (im.status === "vago" || im.status === "proprio") { ignorados.push({ imovel: im.nome, motivo: `status "${im.status}"` }); continue; }
     // nome da empresa sem diferença de maiúsculas, acentos e espaços ("overseas " = "Overseas")
     const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
     const banco = Object.entries(empresas).find(([e]) => norm(e) === norm(im.empresa))?.[1];
     if (!banco) { pulados.push({ imovel: im.nome, motivo: `empresa "${im.empresa || "—"}" sem banco configurado` }); continue; }
     const f = faltando(im);
     if (f.length) { pulados.push({ imovel: im.nome, motivo: "falta " + f.join(", ") }); continue; }
+    const antes = criar.length, notas = [];
     for (const { mes, ano } of meses) {
       const venc = vencimentoDe(im, mes, ano);
-      if (venc < hoje || venc > limite) continue;
+      if (venc < hoje) { notas.push(`vencimento ${fmt(venc)} já passou`); continue; }
+      if (venc > limite) { notas.push(`vencimento ${fmt(venc)}: boleto sai em ${fmt(somarDias(venc, -diasAntes))}`); continue; }
       const id = idCobranca(im, mes, ano);
       const existente = porId[id];
-      if (existente && !(existente.status === "aberto" && cancelados.has(id)) && existente.status !== "cancelado") continue;
-      if (temReceita(im, mes, ano)) continue;
+      if (existente && !(existente.status === "aberto" && cancelados.has(id)) && existente.status !== "cancelado") { notas.push(`${pad(mes)}/${ano} já cobrado (${existente.status})`); continue; }
+      if (temReceita(im, mes, ano)) { notas.push(`aluguel de ${pad(mes)}/${ano} já lançado`); continue; }
       criar.push({
         id, imovelId: im.id, imovel: im.nome, empresa: im.empresa, banco, mes, ano,
         vencimento: venc, valor: round2(im.aluguel),
@@ -107,8 +112,9 @@ function planejar({ imoveis, cobrancas, receitas, hoje, diasAntes = 10, empresas
         descricao: `Aluguel ${pad(mes)}/${ano} - ${im.nome}`,
       });
     }
+    if (criar.length === antes) ignorados.push({ imovel: im.nome, motivo: "nada a gerar agora: " + notas.join("; ") });
   }
-  return { criar, cancelar, pulados };
+  return { criar, cancelar, pulados, ignorados };
 }
 
 // Receita que entra quando o banco confirma o pagamento.
@@ -171,6 +177,7 @@ async function main() {
 
   // 2 e 3. planejar cancelamentos e novas
   const plano = planejar({ imoveis, cobrancas, receitas, hoje, diasAntes: parseInt(process.env.DIAS_ANTES || "10") || 10, empresas });
+  for (const p of plano.ignorados) console.log(`  · ${p.imovel}: ${p.motivo}`);
   for (const p of plano.pulados) console.log(`  – pulei ${p.imovel}: ${p.motivo}`);
   const adiadas = new Set(); // cancelamento que o banco ainda não aceitou: não gerar outro no lugar
   for (const c of plano.cancelar) {
