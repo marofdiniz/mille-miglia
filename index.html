@@ -125,7 +125,7 @@ const state = {
   contratos: [],  // locação (gera parcela todo mês) ou venda (comissão parcelada)
   parcelas: [],   // contas a receber geradas pelos contratos
   subContratos: 'contratos',
-  subRel: 'geral',
+  subRel: 'alugueis',
   filtroReceber: 'pendentes',
   relAno: new Date().getFullYear(),
   relMes: 0,
@@ -983,7 +983,10 @@ function renderImoveis(d) {
             </tr>
           </thead>
           <tbody>
-            ${d.imoveisAtivos.map((im, idx) => {
+            ${[['aluguel', '🏠 Aluguéis'], ['outros', '📦 Outras despesas (obras, consórcio, financiamento, imóveis vazios)']].map(([grupo, rotulo]) => {
+              const lista = d.imoveisAtivos.filter(im => Financeiro.grupoImovel(im) === grupo);
+              if (!lista.length) return '';
+              return `<tr style="background:#ede4d3"><td colspan="9" class="px-4 py-2 text-xs uppercase tracking-wider font-bold" style="color:#1a3a2a">${rotulo} · ${lista.length}</td></tr>` + lista.map((im, idx) => {
               const badgeClass = im.status === 'ativo' ? 'badge-tranquilo' : im.status === 'vago' ? 'badge-vencido' : im.status === 'construcao' ? 'badge-proximo' : 'badge-pago';
               return `<tr class="${idx % 2 === 0 ? 'bg-amber-50/30' : ''}" style="border-bottom:1px solid #e8dfc9">
                 <td class="px-4 py-3">
@@ -1003,6 +1006,7 @@ function renderImoveis(d) {
                   <button onclick="removerImovel('${im.id}')" class="p-1.5 rounded hover:bg-red-100 text-red-700" title="Remover imóvel">${icons.trash}</button>
                 </div></td>
               </tr>`;
+            }).join('');
             }).join('')}
           </tbody>
         </table>
@@ -1958,6 +1962,10 @@ function renderModalImovel() {
             <option value="proprio" ${im.status === 'proprio' ? 'selected' : ''}>Próprio (oculto do app)</option>
           </select>`)}
         </div>
+        ${field('Separar no app como', `<select id="im-grupo" class="input">
+            <option value="aluguel" ${Financeiro.grupoImovel(im) === 'aluguel' ? 'selected' : ''}>🏠 Aluguel (entra no faturamento e lucro dos aluguéis)</option>
+            <option value="outros" ${Financeiro.grupoImovel(im) === 'outros' ? 'selected' : ''}>📦 Outras despesas (obra, consórcio, financiamento, imóvel vazio)</option>
+          </select>`)}
         ${field('Empresa dona do imóvel', `<input id="im-empresa" class="input" list="lista-empresas" placeholder="Ex.: Explorer" value="${escapeHtml(im.empresa || '')}"/>
           <datalist id="lista-empresas">${[...new Set([...EMPRESAS_CONHECIDAS, ...state.imoveis.map(i => i.empresa).filter(Boolean)])].map(e => `<option value="${escapeHtml(e)}">`).join('')}</datalist>`)}
         <div class="rounded-lg p-4 space-y-3" style="background:#f5f1e8;border:1px solid #e8dfc9">
@@ -2285,6 +2293,7 @@ window.confirmarSalvarImovel = () => {
     taxa_adm: parseFloat(document.getElementById('im-taxa').value) || 0,
     dia_vencimento: parseInt(document.getElementById('im-dia').value) || 1,
     status: document.getElementById('im-status').value,
+    grupo: document.getElementById('im-grupo').value,
     obs: document.getElementById('im-obs').value,
     empresa: document.getElementById('im-empresa').value,
     cobranca_auto: document.getElementById('im-cobranca').checked,
@@ -2747,6 +2756,57 @@ const Financeiro = (() => {
     };
   }
 
+  // Aluguéis × outras despesas. Cada imóvel é "aluguel" (gera renda) ou "outros" (obra, consórcio, financiamento,
+  // imóvel ainda sem inquilino...). Imóvel sem o campo preenchido: os aluguéis que a Marô listou em 27/12/2026.
+  const ALUGUEIS_PADRAO = /cordoba|lorena|arch|amalfi|ouro verde/;
+  const nomeIgual = (a, b) => semAcento(a).trim() === semAcento(b).trim();
+  function grupoImovel(im) {
+    if (im && (im.grupo === 'aluguel' || im.grupo === 'outros')) return im.grupo;
+    return ALUGUEIS_PADRAO.test(semAcento(im && im.nome)) ? 'aluguel' : 'outros';
+  }
+  const ehCondIptu = d => /condom|iptu/.test(semAcento(d.tipo));
+
+  // Faturamento → (−) impostos → (−) condomínio e IPTU → = receita → (−) outros custos do imóvel → = lucro.
+  // Tudo que não é de imóvel de aluguel (ou não tem imóvel) cai em "outras despesas".
+  function alugueisEOutros(imoveis, receitas, despesas, { ano, mes }) {
+    const noPeriodo = x => x.ano === ano && (!mes || x.mes === mes);
+    const alugueis = imoveis.filter(i => grupoImovel(i) === 'aluguel');
+    const doAluguel = nome => alugueis.find(i => nomeIgual(i.nome, nome));
+    const rec = receitas.filter(r => noPeriodo(r) && !ehTerceiros(r, false));
+    const desp = despesas.filter(d => noPeriodo(d) && despesaDaEmpresa(d));
+    const soma = l => r2(l.reduce((s, x) => s + Number(x.valor || 0), 0));
+
+    const linha = (nome, rs, ds) => {
+      const faturamento = soma(rs);
+      const impostos = soma(ds.filter(d => categoriaDespesa(d) === 'desp_impostos'));
+      const condIptu = soma(ds.filter(d => categoriaDespesa(d) !== 'desp_impostos' && ehCondIptu(d)));
+      const outrosCustos = soma(ds.filter(d => categoriaDespesa(d) !== 'desp_impostos' && !ehCondIptu(d)));
+      const receita = r2(faturamento - impostos - condIptu);
+      const lucro = r2(receita - outrosCustos);
+      return { nome, faturamento, impostos, condIptu, receita, outrosCustos, lucro, margem: faturamento > 0 ? r2(lucro / faturamento * 100) : null };
+    };
+    const porImovel = alugueis.map(i => linha(i.nome, rec.filter(r => nomeIgual(r.imovel, i.nome)), desp.filter(d => nomeIgual(d.imovel, i.nome))));
+    const somaCampo = (l, k) => r2(l.reduce((s, x) => s + x[k], 0));
+    const total = { nome: 'Total', ...Object.fromEntries(['faturamento', 'impostos', 'condIptu', 'receita', 'outrosCustos', 'lucro'].map(k => [k, somaCampo(porImovel, k)])) };
+    total.margem = total.faturamento > 0 ? r2(total.lucro / total.faturamento * 100) : null;
+
+    // Outras despesas: agrupa por imóvel/projeto (ou "Sem imóvel") e mostra os tipos de cada um.
+    const outrasDesp = desp.filter(d => !doAluguel(d.imovel));
+    const outrasRec = rec.filter(r => !doAluguel(r.imovel));
+    const grupos = {};
+    for (const d of outrasDesp) {
+      const k = String(d.imovel || '').trim() || 'Sem imóvel';
+      const g = grupos[k] = grupos[k] || { nome: k, total: 0, tipos: {} };
+      const t = String(d.tipo || '').trim() || conta(categoriaDespesa(d)).nome;
+      g.tipos[t] = r2((g.tipos[t] || 0) + Number(d.valor || 0));
+      g.total = r2(g.total + Number(d.valor || 0));
+    }
+    const outros = Object.values(grupos).map(g => ({ ...g, tipos: Object.entries(g.tipos).map(([tipo, valor]) => ({ tipo, valor })).sort((a, b) => b.valor - a.valor) }))
+      .sort((a, b) => b.total - a.total);
+    const totalOutras = soma(outrasDesp), receitasOutras = soma(outrasRec);
+    return { porImovel, total, outros, totalOutras, receitasOutras, resultado: r2(total.lucro + receitasOutras - totalOutras) };
+  }
+
   // Parcelas ainda pendentes que já têm uma receita lançada à mão (extrato, robô de cobrança) no mesmo mês.
   function receitaJaLancada(p, receitas) {
     if (p.tipo !== 'locacao' || p.terceiros) return null;
@@ -2767,7 +2827,7 @@ const Financeiro = (() => {
 
   return { PLANO, NATUREZAS, conta, categoriaDespesa, categoriaReceita, ehTerceiros, despesaDaEmpresa, locacaoNoMes,
     planejarParcelas, parcelasVenda, baixaParcela, contaTerceiros, dre, fluxoCaixa, inadimplencia, comissoes,
-    extratoProprietario, receitaJaLancada, contratosDosImoveis, somarMes, chaveMes };
+    extratoProprietario, receitaJaLancada, contratosDosImoveis, somarMes, chaveMes, grupoImovel, alugueisEOutros };
 })();
 if (typeof module !== 'undefined') module.exports = Financeiro;
 // === FINANCEIRO (fim) ===
@@ -3173,13 +3233,70 @@ function renderTerceiros(d) {
 }
 
 // ---------- RELATÓRIOS ----------
+// Aluguéis (faturamento, impostos, receita sem condomínio e IPTU, lucro) separados das outras despesas.
+function renderAlugueis(d) {
+  const ano = state.relAno, mes = state.relMes || 0;
+  const imoveis = state.imoveis.filter(i => i.status !== 'proprio');
+  const r = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano, mes });
+  const T = r.total;
+  const cor = v => v >= 0 ? '#1a4d3a' : '#8b3a3a';
+  const vz = (v, c = '#1a4d3a', menos = false) => v ? `<span style="color:${c}">${menos ? '− ' : ''}${formatBRL(v)}</span>` : '<span class="text-stone-300">—</span>';
+  const margem = m => m == null ? '<span class="text-stone-300">—</span>' : `${m.toFixed(1)}%`;
+  const colunas = x => td(vz(x.faturamento), 'text-right num-mono font-semibold') + td(vz(x.impostos, '#8b3a3a', true), 'text-right num-mono')
+    + td(vz(x.condIptu, '#8b3a3a', true), 'text-right num-mono') + td(`<span style="color:${cor(x.receita)}">${formatBRL(x.receita)}</span>`, 'text-right num-mono')
+    + td(vz(x.outrosCustos, '#8b3a3a', true), 'text-right num-mono') + td(`<span style="color:${cor(x.lucro)}">${formatBRL(x.lucro)}</span>`, 'text-right num-mono font-bold')
+    + td(margem(x.margem), 'text-right num-mono text-xs text-stone-500');
+  const cab = (primeira) => th(primeira) + th('Faturamento', 'right') + th('Impostos', 'right') + th('Cond. + IPTU', 'right') + th('Receita', 'right') + th('Outros custos', 'right') + th('Lucro', 'right') + th('Margem', 'right');
+  const linhas = r.porImovel.map(x => td(escapeHtml(x.nome), 'font-semibold') + colunas(x));
+  if (linhas.length) linhas.push(td('Total', 'font-bold') + colunas(T));
+
+  // Ano todo: mês a mês do total dos aluguéis.
+  let mensal = '';
+  if (!mes) {
+    const meses = MESES.map((m, i) => ({ m, x: Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano, mes: i + 1 }) }))
+      .filter(({ x }) => x.total.faturamento || x.total.impostos || x.total.condIptu || x.total.outrosCustos || x.totalOutras);
+    if (meses.length) mensal = `<h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Mês a mês</h3>
+      ${tabela(cab('Mês') + th('Outras despesas', 'right'), meses.map(({ m, x }) => td(m, 'font-semibold') + colunas(x.total) + td(vz(x.totalOutras, '#8b3a3a', true), 'text-right num-mono')), '', 9)}`;
+  }
+
+  const outros = r.outros.map(g => `<details class="card rounded-xl p-5">
+      <summary class="flex justify-between items-center cursor-pointer gap-4"><span class="font-semibold" style="color:#1a3a2a">${escapeHtml(g.nome)}</span><span class="num-mono font-bold" style="color:#8b3a3a">${formatBRL(g.total)}</span></summary>
+      <div class="mt-3 space-y-1 text-sm">${g.tipos.map(t => `<div class="flex justify-between"><span class="text-stone-600">${escapeHtml(t.tipo)}</span><span class="num-mono">${formatBRL(t.valor)}</span></div>`).join('')}</div>
+    </details>`).join('');
+
+  return `<main class="max-w-7xl mx-auto px-6 py-6"><div class="space-y-6">
+    ${titulo('Aluguéis', `Faturamento e lucro dos imóveis alugados · ${mes ? MESES[mes - 1] + '/' : ''}${ano}. Obras, consórcio, financiamento e imóveis sem inquilino ficam em “Outras despesas”, mais abaixo.`, seletorPeriodo(true))}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      ${cartao('Faturamento dos aluguéis', formatBRL(T.faturamento), `${r.porImovel.length} imóvel(is) de aluguel`)}
+      ${cartao('Receita (sem cond. e IPTU)', formatBRL(T.receita), `já sem ${formatBRL(T.impostos)} de impostos`, cor(T.receita))}
+      ${cartao('Lucro dos aluguéis', formatBRL(T.lucro), T.margem != null ? `margem ${T.margem.toFixed(1)}%` : '', cor(T.lucro), true)}
+      ${cartao('Outras despesas', formatBRL(r.totalOutras), 'obras, consórcio, financiamento…', '#8b3a3a')}
+    </div>
+    ${tabela(cab('Imóvel'), linhas, 'Nenhum imóvel marcado como aluguel. Edite o imóvel em Imóveis e escolha “Aluguel”.', 8)}
+    <p class="text-xs text-stone-500">Faturamento = tudo que entrou do imóvel no período. Receita = faturamento − impostos − condomínio − IPTU. Lucro = receita − outros custos lançados no imóvel (manutenção, taxa, seguro…). Imposto só entra aqui se a despesa estiver lançada no imóvel; despesa paga direto pelo inquilino não entra.</p>
+    ${mensal}
+    <div class="flex justify-between items-end flex-wrap gap-4 pt-4">
+      <div><h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Outras despesas</h3>
+        <p class="text-sm text-stone-500">Tudo que não é imóvel de aluguel: obras, consórcio, financiamento do carro, imóveis vazios. Clique para ver os tipos.</p></div>
+      <div class="text-right"><div class="text-xs uppercase tracking-widest text-stone-500 font-semibold">Total</div><div class="titulo-serif text-2xl font-bold num-mono" style="color:#8b3a3a">${formatBRL(r.totalOutras)}</div></div>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${outros || '<p class="text-stone-500 italic">Nenhuma outra despesa no período.</p>'}</div>
+    <div class="card rounded-xl p-6 space-y-2 text-sm">
+      <div class="flex justify-between"><span>Lucro dos aluguéis</span><span class="num-mono" style="color:${cor(T.lucro)}">${formatBRL(T.lucro)}</span></div>
+      ${r.receitasOutras ? `<div class="flex justify-between"><span>(+) Outras receitas (fora dos aluguéis)</span><span class="num-mono" style="color:#1a4d3a">${formatBRL(r.receitasOutras)}</span></div>` : ''}
+      <div class="flex justify-between"><span>(−) Outras despesas</span><span class="num-mono" style="color:#8b3a3a">− ${formatBRL(r.totalOutras)}</span></div>
+      <div class="flex justify-between font-bold pt-2" style="border-top:1px solid #e8dfc9"><span>= Sobra no período</span><span class="num-mono" style="color:${cor(r.resultado)}">${formatBRL(r.resultado)}</span></div>
+    </div>
+  </div></main>`;
+}
+
 function renderRelatorios(d) {
   const subs = [
-    { id: 'geral', label: 'Comparativo' }, { id: 'fluxo', label: 'Fluxo de caixa' }, { id: 'dre', label: 'DRE' },
+    { id: 'alugueis', label: 'Aluguéis' }, { id: 'geral', label: 'Comparativo' }, { id: 'fluxo', label: 'Fluxo de caixa' }, { id: 'dre', label: 'DRE' },
     { id: 'proprietario', label: 'Extrato do proprietário' }, { id: 'inadimplencia', label: 'Inadimplência' }, { id: 'comissoes', label: 'Comissões' },
   ];
   const s = state.subRel;
-  const corpo = s === 'fluxo' ? renderFluxo(d) : s === 'dre' ? renderDRE(d) : s === 'proprietario' ? renderExtratoProprietario(d)
+  const corpo = s === 'alugueis' ? renderAlugueis(d) : s === 'fluxo' ? renderFluxo(d) : s === 'dre' ? renderDRE(d) : s === 'proprietario' ? renderExtratoProprietario(d)
     : s === 'inadimplencia' ? renderInadimplencia(d) : s === 'comissoes' ? renderComissoes(d) : renderComparativo(d) + renderGraficos(d);
   return `<div class="max-w-7xl mx-auto px-6 pt-6">${abasInternas(subs, s, 'setSubRel')}</div>` + corpo;
 }

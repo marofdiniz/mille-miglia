@@ -124,3 +124,38 @@ test("contratos a partir dos imóveis alugados", () => {
   const c = F.contratosDosImoveis(im, [{ tipo: "locacao", imovel: "Paulista" }], { mes: 11, ano: 2026 });
   assert.deepStrictEqual(c.map(x => [x.imovel, x.cliente_nome, x.aluguel, x.inicio]), [["Lorena", "João", 3000, "2026-11"]]);
 });
+
+test("aluguéis separados das outras despesas: faturamento, impostos, receita sem cond/IPTU e lucro", () => {
+  const imoveis = [
+    { nome: "Lorena" }, { nome: "Cordoba " }, { nome: "Paulista - Ouro Verde" }, { nome: "Vila Amalfi APT 44" },
+    { nome: "LA CASA" }, { nome: "Do It - Faria Lima" }, { nome: "Stellar Itaim", grupo: "aluguel" }, { nome: "ARCH VILA MARIANA", grupo: "outros" },
+  ];
+  assert.deepStrictEqual(imoveis.map(F.grupoImovel), ["aluguel", "aluguel", "aluguel", "aluguel", "outros", "outros", "aluguel", "outros"]);
+  const p = { mes: 12, ano: 2026 };
+  const receitas = [
+    { ...p, imovel: "Lorena", valor: 5370 },
+    { ...p, imovel: "Cordoba", valor: 4000 },
+    { ...p, imovel: "Lorena", valor: 999, terceiros: true },
+    { mes: 11, ano: 2026, imovel: "Lorena", valor: 5370 },
+  ];
+  const despesas = [
+    { ...p, imovel: "Lorena", tipo: "Condomínio", valor: 800 },
+    { ...p, imovel: "Lorena", tipo: "IPTU", valor: 200 },
+    { ...p, imovel: "Lorena", tipo: "Carnê Leão", valor: 500 },
+    { ...p, imovel: "Lorena", tipo: "Manutenção", valor: 100 },
+    { ...p, imovel: "Cordoba", tipo: "Condomínio", valor: 300, pago_por: "inquilino" },
+    { ...p, imovel: "LA CASA", tipo: "Obra", valor: 10000 },
+    { ...p, imovel: "", tipo: "Consórcio", valor: 1500 },
+    { ...p, imovel: "Custos Diversos", tipo: "Financiamento carro", valor: 2000 },
+  ];
+  const r = F.alugueisEOutros(imoveis, receitas, despesas, p);
+  const lorena = r.porImovel.find(x => x.nome === "Lorena");
+  assert.deepStrictEqual([lorena.faturamento, lorena.impostos, lorena.condIptu, lorena.receita, lorena.outrosCustos, lorena.lucro], [5370, 500, 1000, 3870, 100, 3770]);
+  assert.strictEqual(r.porImovel.find(x => x.nome === "Cordoba ").lucro, 4000);
+  assert.strictEqual(r.total.faturamento, 9370);
+  assert.strictEqual(r.total.lucro, 7770);
+  assert.strictEqual(r.totalOutras, 13500);
+  assert.deepStrictEqual(r.outros.map(g => g.nome), ["LA CASA", "Custos Diversos", "Sem imóvel"]);
+  assert.strictEqual(r.resultado, 7770 - 13500);
+  assert.strictEqual(F.alugueisEOutros(imoveis, receitas, despesas, { ano: 2026 }).total.faturamento, 14740);
+});
