@@ -774,6 +774,8 @@ function renderDashboard(d) {
         ${alertas}
         ${alertasInteligentes}
 
+        ${renderResumoAlugueis(d)}
+
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           <div class="card rounded-xl p-6 hover-lift">
             <div class="flex items-center justify-between mb-3">
@@ -899,6 +901,25 @@ function renderDashboard(d) {
       </div>
     </main>
   `;
+}
+
+// Início: aluguéis (faturamento, receita sem cond/IPTU, lucro) e outras despesas, no mês e no ano.
+function renderResumoAlugueis(d) {
+  const imoveis = state.imoveis.filter(i => i.status !== 'proprio');
+  const mes = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano: d.anoAtual, mes: d.mesAtual });
+  const ano = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano: d.anoAtual });
+  const acao = "setAba('relatorios');setSubRel('alugueis')";
+  const item = (rot, vMes, vAno, cor, sub = '') => `<button onclick="${acao}" class="card rounded-xl p-5 hover-lift text-left"><div class="text-xs uppercase tracking-widest text-stone-500 font-semibold mb-2">${rot}</div><div class="titulo-serif text-2xl font-bold num-mono" style="color:${cor}">${formatBRL(vMes)}</div><div class="text-xs text-stone-500 mt-1">${MESES[d.mesAtual - 1]}/${d.anoAtual} · ano: ${formatBRL(vAno)}${sub}</div></button>`;
+  const cor = v => v >= 0 ? '#1a4d3a' : '#8b3a3a';
+  return `<div class="space-y-3">
+    <div class="flex items-baseline justify-between"><h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">🏠 Aluguéis</h3><button onclick="${acao}" class="text-sm font-semibold accent hover:underline">Ver por imóvel →</button></div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      ${item('Faturamento dos aluguéis', mes.total.faturamento, ano.total.faturamento, '#1a4d3a')}
+      ${item('Receita (− impostos, cond., IPTU)', mes.total.receita, ano.total.receita, cor(mes.total.receita))}
+      ${item('Lucro dos aluguéis', mes.total.lucro, ano.total.lucro, cor(mes.total.lucro), ano.total.margem != null ? ` · margem ${ano.total.margem.toFixed(0)}%` : '')}
+      ${item('Outras despesas', mes.totalOutras, ano.totalOutras, '#8b3a3a', '<br>obras, consórcio, financiamento')}
+    </div>
+  </div>`;
 }
 
 // Linha do Início com contas a receber, atrasos e conta de terceiros (só aparece quando há contratos).
