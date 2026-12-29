@@ -56,7 +56,7 @@ body { font-family: 'Manrope', sans-serif; margin: 0; background: linear-gradien
 <script type="module">
 // === FIREBASE ===
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
-import { getFirestore, collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+import { getFirestore, collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject, listAll } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-storage.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
 
@@ -72,7 +72,7 @@ const firebaseConfig = {
 const fbApp = initializeApp(firebaseConfig);
 const db = getFirestore(fbApp);
 
-window.firebaseDB = { db, collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc };
+window.firebaseDB = { db, collection, getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc, onSnapshot };
 const storage = getStorage(fbApp);
 window.firebaseStorage = { storage, ref, uploadBytes, getDownloadURL, deleteObject, listAll };
 const auth = getAuth(fbApp);
@@ -183,10 +183,33 @@ async function carregarDados() {
   } finally {
     state.carregando = false;
     render();
+    if (!state.erro) ouvirMudancas();
     // Carrega contagens de anexos em background (não trava a UI)
     carregarContagemAnexos();
     carregarContagemDocumentos();
   }
+}
+
+// Tempo real: quando alguém (a financeira, o robô) muda algo no Firestore, a tela de todo mundo atualiza sozinha.
+// Com um formulário aberto a tela espera ele fechar, para não apagar o que está sendo digitado.
+const ORDEM_MES = (a, b) => (b.ano - a.ano) || (b.mes - a.mes);
+let ouvindoMudancas = false;
+function modalAberto() { return Object.keys(state).some(k => k.startsWith('modal') && state[k]); }
+function renderQuandoPuder() { if (modalAberto() || state.carregando) state.renderPendente = true; else { state.renderPendente = false; render(); } }
+function ouvirMudancas() {
+  const fb = window.firebaseDB;
+  if (ouvindoMudancas || !fb || !fb.onSnapshot) return;
+  ouvindoMudancas = true;
+  const colecoes = { imoveis: null, receitas: ORDEM_MES, despesas: ORDEM_MES, pessoas: null, contratos: null, parcelas: null };
+  for (const [nome, ordem] of Object.entries(colecoes)) {
+    fb.onSnapshot(fb.collection(fb.db, nome), snap => {
+      if (snap.metadata.hasPendingWrites) return; // a própria gravação: carregarDados já cuida
+      const lista = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      state[nome] = ordem ? lista.sort(ordem) : lista;
+      renderQuandoPuder();
+    }, e => console.warn('tempo real', nome, e));
+  }
+  setInterval(() => { if (state.renderPendente && !modalAberto() && !state.carregando) { state.renderPendente = false; render(); } }, 1500);
 }
 
 async function salvarImovel(im) {
@@ -549,6 +572,8 @@ function getDados() {
   // aparece só em Contas › Terceiros.
   const receitasAtivas = state.receitas.filter(r => !imoveisProprios.includes(r.imovel) && !Financeiro.ehTerceiros(r, false));
   const despesasAtivas = state.despesas.filter(d => !imoveisProprios.includes(d.imovel) && !Financeiro.ehTerceiros(d, true));
+  // Para os totais: condomínio/IPTU que o inquilino paga (na despesa ou marcado no imóvel) não desconta do aluguel (ex.: Paulista, 29/12/2026).
+  const despesasEmpresa = despesasAtivas.filter(d => !Financeiro.custoDoInquilino(d, state.imoveis));
   const imoveisAtivos = state.imoveis.filter(i => i.status !== "proprio");
 
   // Repasse ao proprietário também é conta a pagar, então entra nos vencimentos (mas não nos totais da empresa).
@@ -564,8 +589,8 @@ function getDados() {
   // Mês atual
   const totalReceitaMes = receitasAtivas.filter(r => r.mes === mesAtual && r.ano === anoAtual).reduce((s, r) => s + Number(r.valor), 0);
   // Despesa só entra no total depois de paga; o pendente do mês aparece à parte como "a pagar".
-  const despesasPagas = despesasAtivas.filter(Financeiro.despesaPaga);
-  const totalAPagarMes = despesasAtivas.filter(d => d.mes === mesAtual && d.ano === anoAtual && !Financeiro.despesaPaga(d)).reduce((s, d) => s + Number(d.valor), 0);
+  const despesasPagas = despesasEmpresa.filter(Financeiro.despesaPaga);
+  const totalAPagarMes = despesasEmpresa.filter(d => d.mes === mesAtual && d.ano === anoAtual && !Financeiro.despesaPaga(d)).reduce((s, d) => s + Number(d.valor), 0);
   const totalDespesaMes = despesasPagas.filter(d => d.mes === mesAtual && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
   // Mês anterior (pra tendência)
   const totalReceitaMesAnt = receitasAtivas.filter(r => r.mes === mesAnt && r.ano === anoAnt).reduce((s, r) => s + Number(r.valor), 0);
@@ -643,7 +668,7 @@ function getDados() {
 
   return {
     mesAtual, anoAtual, mesAnt, anoAnt, anoPassado,
-    imoveisAtivos, receitasAtivas, despesasAtivas, proximosVencimentos,
+    imoveisAtivos, receitasAtivas, despesasAtivas, despesasEmpresa, proximosVencimentos,
     indicadores, resumoImoveis, evolucaoMensal,
     alertasInteligentes, projecao3meses,
   };
@@ -917,8 +942,8 @@ function renderDashboard(d) {
 // Início: aluguéis (faturamento, receita sem cond/IPTU, lucro) e outras despesas, no mês e no ano.
 function renderResumoAlugueis(d) {
   const imoveis = state.imoveis.filter(i => i.status !== 'proprio');
-  const mes = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano: d.anoAtual, mes: d.mesAtual });
-  const ano = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano: d.anoAtual });
+  const mes = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasEmpresa, { ano: d.anoAtual, mes: d.mesAtual });
+  const ano = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasEmpresa, { ano: d.anoAtual });
   const acao = "setAba('relatorios');setSubRel('alugueis')";
   const item = (rot, vMes, vAno, cor, sub = '') => `<button onclick="${acao}" class="card rounded-xl p-5 hover-lift text-left"><div class="text-xs uppercase tracking-widest text-stone-500 font-semibold mb-2">${rot}</div><div class="titulo-serif text-2xl font-bold num-mono" style="color:${cor}">${formatBRL(vMes)}</div><div class="text-xs text-stone-500 mt-1">${MESES[d.mesAtual - 1]}/${d.anoAtual} · ano: ${formatBRL(vAno)}${sub}</div></button>`;
   const cor = v => v >= 0 ? '#1a4d3a' : '#8b3a3a';
@@ -1439,9 +1464,9 @@ function renderComparativo(d) {
   const meses = MESES.map((mes, idx) => {
     const m = idx + 1;
     const recAtual = d.receitasAtivas.filter(r => r.mes === m && r.ano === anoAtual).reduce((s, r) => s + Number(r.valor), 0);
-    const despAtual = d.despesasAtivas.filter(x => x.mes === m && x.ano === anoAtual).reduce((s, x) => s + Number(x.valor), 0);
+    const despAtual = d.despesasEmpresa.filter(x => Financeiro.despesaPaga(x) && x.mes === m && x.ano === anoAtual).reduce((s, x) => s + Number(x.valor), 0);
     const recPas = d.receitasAtivas.filter(r => r.mes === m && r.ano === anoPassado).reduce((s, r) => s + Number(r.valor), 0);
-    const despPas = d.despesasAtivas.filter(x => x.mes === m && x.ano === anoPassado).reduce((s, x) => s + Number(x.valor), 0);
+    const despPas = d.despesasEmpresa.filter(x => Financeiro.despesaPaga(x) && x.mes === m && x.ano === anoPassado).reduce((s, x) => s + Number(x.valor), 0);
     return { mes, recAtual, despAtual, recPas, despPas, resultAtual: recAtual - despAtual, resultPas: recPas - despPas };
   });
 
@@ -2805,6 +2830,14 @@ const Financeiro = (() => {
   const ehCondIptu = d => /condom|iptu/.test(semAcento(d.tipo));
   // Despesa só conta como gasto depois de paga; o que está pendente aparece à parte como "a pagar".
   const despesaPaga = d => d.status !== 'pendente';
+  // Condomínio ou IPTU que o imóvel diz que o inquilino paga (campos "Quem paga cond." / "Quem paga IPTU").
+  function custoDoInquilino(d, imoveis) {
+    if (d.pago_por === 'inquilino') return true;
+    const im = (imoveis || []).find(i => nomeIgual(i.nome, d.imovel));
+    if (!im) return false;
+    const t = semAcento(d.tipo);
+    return (/condom/.test(t) && im.condominio_pago_por === 'inquilino') || (/iptu/.test(t) && im.iptu_pago_por === 'inquilino');
+  }
   const somaValor = l => r2(l.reduce((s, x) => s + Number(x.valor || 0), 0));
   // Faturamento → (−) impostos → (−) condomínio e IPTU → = receita → (−) outros custos → = lucro (despesas já filtradas).
   function linhaResultado(nome, rs, ds) {
@@ -2964,7 +2997,7 @@ const Financeiro = (() => {
   return { PLANO, NATUREZAS, conta, categoriaDespesa, categoriaReceita, ehTerceiros, despesaDaEmpresa, locacaoNoMes,
     planejarParcelas, parcelasVenda, baixaParcela, contaTerceiros, dre, fluxoCaixa, inadimplencia, comissoes,
     extratoProprietario, receitaJaLancada, contratosDosImoveis, somarMes, chaveMes, grupoImovel, alugueisEOutros,
-    despesaPaga, nomeEmpresa, porEmpresa, obras, consorcios, ehConsorcio, PAGINAS_EMPRESA };
+    despesaPaga, custoDoInquilino, nomeEmpresa, porEmpresa, obras, consorcios, ehConsorcio, PAGINAS_EMPRESA };
 })();
 if (typeof module !== 'undefined') module.exports = Financeiro;
 // === FINANCEIRO (fim) ===
@@ -3374,7 +3407,7 @@ function renderTerceiros(d) {
 function renderAlugueis(d) {
   const ano = state.relAno, mes = state.relMes || 0;
   const imoveis = state.imoveis.filter(i => i.status !== 'proprio');
-  const r = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano, mes });
+  const r = Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasEmpresa, { ano, mes });
   const T = r.total;
   const cor = v => v >= 0 ? '#1a4d3a' : '#8b3a3a';
   const vz = (v, c = '#1a4d3a', menos = false) => v ? `<span style="color:${c}">${menos ? '− ' : ''}${formatBRL(v)}</span>` : '<span class="text-stone-300">—</span>';
@@ -3390,7 +3423,7 @@ function renderAlugueis(d) {
   // Ano todo: mês a mês do total dos aluguéis.
   let mensal = '';
   if (!mes) {
-    const meses = MESES.map((m, i) => ({ m, x: Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasAtivas, { ano, mes: i + 1 }) }))
+    const meses = MESES.map((m, i) => ({ m, x: Financeiro.alugueisEOutros(imoveis, d.receitasAtivas, d.despesasEmpresa, { ano, mes: i + 1 }) }))
       .filter(({ x }) => x.total.faturamento || x.total.impostos || x.total.condIptu || x.total.outrosCustos || x.totalOutras);
     if (meses.length) mensal = `<h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Mês a mês</h3>
       ${tabela(cab('Mês') + th('Outras despesas', 'right'), meses.map(({ m, x }) => td(m, 'font-semibold') + colunas(x.total) + td(vz(x.totalOutras, '#8b3a3a', true), 'text-right num-mono')), '', 9)}`;
@@ -3442,7 +3475,7 @@ const listaTipos = (grupos, cor = '#8b3a3a') => grupos.map(g => `<details class=
 function renderEmpresas(d) {
   const ano = state.relAno, mes = state.relMes || 0;
   const imoveis = state.imoveis.filter(i => i.status !== 'proprio');
-  const emps = Financeiro.porEmpresa(imoveis, d.receitasAtivas, d.despesasAtivas, { ano, mes }).filter(e => !e.vazia || Financeiro.PAGINAS_EMPRESA.includes(e.nome));
+  const emps = Financeiro.porEmpresa(imoveis, d.receitasAtivas, d.despesasEmpresa, { ano, mes }).filter(e => !e.vazia || Financeiro.PAGINAS_EMPRESA.includes(e.nome));
   const subs = [{ id: 'resumo', label: 'Todas' }, ...emps.map(e => ({ id: e.nome, label: escapeHtml(e.nome) }))];
   const s = subs.some(x => x.id === state.subEmpresa) ? state.subEmpresa : 'resumo';
   const abas = `<div class="max-w-7xl mx-auto px-6 pt-6">${abasInternas(subs.map(x => ({ ...x, id: x.id.replace(/'/g, '') })), s.replace(/'/g, ''), 'setSubEmpresa')}</div>`;
@@ -3511,7 +3544,7 @@ function renderEmpresas(d) {
 // Obras (La Casa...): separado dos aluguéis e do lucro das empresas.
 function renderObras(d) {
   const ano = state.relAno, mes = state.relMes || 0;
-  const lista = Financeiro.obras(state.imoveis, d.despesasAtivas, { ano, mes });
+  const lista = Financeiro.obras(state.imoveis, d.despesasEmpresa, { ano, mes });
   const T = k => lista.reduce((a, o) => a + o[k], 0);
   const cards = lista.map(o => `<div class="card rounded-xl p-6 space-y-3">
       <div class="flex justify-between items-start gap-4"><div><div class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">${escapeHtml(o.nome)}</div>${o.empresa ? `<div class="text-xs text-stone-500">🏢 ${escapeHtml(o.empresa)}</div>` : ''}</div>
@@ -3538,7 +3571,7 @@ function renderObras(d) {
 // Consórcios: quanto se gasta com consórcio, por consórcio, por empresa e mês a mês.
 function renderConsorcios(d) {
   const ano = state.relAno, mes = state.relMes || 0;
-  const c = Financeiro.consorcios(state.imoveis, d.despesasAtivas, { ano, mes });
+  const c = Financeiro.consorcios(state.imoveis, d.despesasEmpresa, { ano, mes });
   const anual = mes ? null : c;
   const meses = anual ? MESES.map((m, i) => ({ m, v: anual.porMes[i] })).filter(x => x.v) : [];
   return `<main class="max-w-7xl mx-auto px-6 py-6"><div class="space-y-6">

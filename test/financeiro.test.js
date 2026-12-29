@@ -193,3 +193,12 @@ test("páginas por empresa: só despesa paga conta, pendente vira a pagar, obra 
   assert.deepStrictEqual([c.pago, c.aPagar], [1500, 700]);
   assert.deepStrictEqual(c.porEmpresa, [{ nome: "Explorer", valor: 1500 }]);
 });
+
+test("condomínio e IPTU que o inquilino paga (marcado no imóvel) não descontam do aluguel", () => {
+  const im = [{ nome: "Paulista - Ouro Verde", condominio_pago_por: "inquilino", iptu_pago_por: "inquilino" }, { nome: "Lorena", condominio_pago_por: "proprietario" }];
+  assert.strictEqual(F.custoDoInquilino({ imovel: "Paulista - Ouro Verde", tipo: "Condomínio" }, im), true);
+  assert.strictEqual(F.custoDoInquilino({ imovel: "Paulista - Ouro Verde", tipo: "IPTU 2026" }, im), true);
+  assert.strictEqual(F.custoDoInquilino({ imovel: "Paulista - Ouro Verde", tipo: "Manutenção" }, im), false);
+  assert.strictEqual(F.custoDoInquilino({ imovel: "Lorena", tipo: "Condomínio" }, im), false);
+  assert.strictEqual(F.custoDoInquilino({ imovel: "Lorena", tipo: "Condomínio", pago_por: "inquilino" }, im), true);
+});
