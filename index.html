@@ -126,6 +126,7 @@ const state = {
   parcelas: [],   // contas a receber geradas pelos contratos
   subContratos: 'contratos',
   subRel: 'alugueis',
+  subEmpresa: 'resumo',
   filtroReceber: 'pendentes',
   relAno: new Date().getFullYear(),
   relMes: 0,
@@ -442,7 +443,7 @@ function totalDocsImovel(imovelId) {
 }
 
 const STORAGE_PASTA = "millemiglia"; // pasta raiz no Storage
-const EMPRESAS_CONHECIDAS = ["Explorer", "Mille Miglia", "Overseas"]; // sugestões no campo Empresa (cobrança C6)
+const EMPRESAS_CONHECIDAS = ["Mille Miglia", "Explorer", "Pessoa Física", "Overseas"]; // sugestões no campo Empresa (cobrança C6)
 
 // Categorias de documentos por imóvel
 const CATEGORIAS_DOC = [
@@ -562,20 +563,23 @@ function getDados() {
 
   // Mês atual
   const totalReceitaMes = receitasAtivas.filter(r => r.mes === mesAtual && r.ano === anoAtual).reduce((s, r) => s + Number(r.valor), 0);
-  const totalDespesaMes = despesasAtivas.filter(d => d.mes === mesAtual && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
+  // Despesa só entra no total depois de paga; o pendente do mês aparece à parte como "a pagar".
+  const despesasPagas = despesasAtivas.filter(Financeiro.despesaPaga);
+  const totalAPagarMes = despesasAtivas.filter(d => d.mes === mesAtual && d.ano === anoAtual && !Financeiro.despesaPaga(d)).reduce((s, d) => s + Number(d.valor), 0);
+  const totalDespesaMes = despesasPagas.filter(d => d.mes === mesAtual && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
   // Mês anterior (pra tendência)
   const totalReceitaMesAnt = receitasAtivas.filter(r => r.mes === mesAnt && r.ano === anoAnt).reduce((s, r) => s + Number(r.valor), 0);
-  const totalDespesaMesAnt = despesasAtivas.filter(d => d.mes === mesAnt && d.ano === anoAnt).reduce((s, d) => s + Number(d.valor), 0);
+  const totalDespesaMesAnt = despesasPagas.filter(d => d.mes === mesAnt && d.ano === anoAnt).reduce((s, d) => s + Number(d.valor), 0);
   // Variações %
   const varReceita = totalReceitaMesAnt > 0 ? ((totalReceitaMes - totalReceitaMesAnt) / totalReceitaMesAnt * 100) : null;
   const varDespesa = totalDespesaMesAnt > 0 ? ((totalDespesaMes - totalDespesaMesAnt) / totalDespesaMesAnt * 100) : null;
   // Ano
   const totalReceitaAno = receitasAtivas.filter(r => r.ano === anoAtual).reduce((s, r) => s + Number(r.valor), 0);
-  const totalDespesaAno = despesasAtivas.filter(d => d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
+  const totalDespesaAno = despesasPagas.filter(d => d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
   // Ano passado (pra comparativo ano a ano)
   const anoPassado = anoAtual - 1;
   const totalReceitaAnoPassado = receitasAtivas.filter(r => r.ano === anoPassado).reduce((s, r) => s + Number(r.valor), 0);
-  const totalDespesaAnoPassado = despesasAtivas.filter(d => d.ano === anoPassado).reduce((s, d) => s + Number(d.valor), 0);
+  const totalDespesaAnoPassado = despesasPagas.filter(d => d.ano === anoPassado).reduce((s, d) => s + Number(d.valor), 0);
 
   // Projeção próximos 3 meses (despesas pendentes)
   const projecao3meses = [];
@@ -588,7 +592,7 @@ function getDados() {
 
   const indicadores = {
     ativos: state.imoveis.filter(i => i.status === "ativo").length,
-    totalReceitaMes, totalDespesaMes, resultadoMes: totalReceitaMes - totalDespesaMes,
+    totalReceitaMes, totalDespesaMes, totalAPagarMes, resultadoMes: totalReceitaMes - totalDespesaMes,
     totalReceitaAno, totalDespesaAno,
     totalReceitaAnoPassado, totalDespesaAnoPassado,
     varReceita, varDespesa,
@@ -599,11 +603,11 @@ function getDados() {
   // Resumo por imóvel (mês + ano + total + margem operacional)
   const resumoImoveis = imoveisAtivos.map(im => {
     const recMes = receitasAtivas.filter(r => r.imovel === im.nome && r.mes === mesAtual && r.ano === anoAtual).reduce((s, r) => s + Number(r.valor), 0);
-    const despMes = despesasAtivas.filter(d => d.imovel === im.nome && d.mes === mesAtual && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
+    const despMes = despesasPagas.filter(d => d.imovel === im.nome && d.mes === mesAtual && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
     const recAno = receitasAtivas.filter(r => r.imovel === im.nome && r.ano === anoAtual).reduce((s, r) => s + Number(r.valor), 0);
-    const despAno = despesasAtivas.filter(d => d.imovel === im.nome && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
+    const despAno = despesasPagas.filter(d => d.imovel === im.nome && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
     const recTot = receitasAtivas.filter(r => r.imovel === im.nome).reduce((s, r) => s + Number(r.valor), 0);
-    const despTot = despesasAtivas.filter(d => d.imovel === im.nome).reduce((s, d) => s + Number(d.valor), 0);
+    const despTot = despesasPagas.filter(d => d.imovel === im.nome).reduce((s, d) => s + Number(d.valor), 0);
     // Margem operacional: (receita - despesa) / receita
     const margemAno = recAno > 0 ? ((recAno - despAno) / recAno * 100) : null;
     const margemMes = recMes > 0 ? ((recMes - despMes) / recMes * 100) : null;
@@ -620,7 +624,7 @@ function getDados() {
   const evolucaoMensal = MESES.map((mes, idx) => {
     const m = idx + 1;
     const rec = receitasAtivas.filter(r => r.mes === m && r.ano === anoAtual).reduce((s, r) => s + Number(r.valor), 0);
-    const desp = despesasAtivas.filter(d => d.mes === m && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
+    const desp = despesasPagas.filter(d => d.mes === m && d.ano === anoAtual).reduce((s, d) => s + Number(d.valor), 0);
     return { mes, receitas: Math.round(rec), despesas: Math.round(desp), resultado: Math.round(rec - desp) };
   });
 
@@ -679,6 +683,9 @@ function render() {
   }
   else if (state.aba === 'contratos') html += renderContratos(d);
   else if (state.aba === 'relatorios') html += renderRelatorios(d);
+  else if (state.aba === 'empresas') html += renderEmpresas(d);
+  else if (state.aba === 'obras') html += renderObras(d);
+  else if (state.aba === 'consorcios') html += renderConsorcios(d);
 
   if (state.modalImovel) html += renderModalImovel();
   if (state.modalDespesa) html += renderModalDespesa(d);
@@ -698,6 +705,9 @@ function render() {
 function renderHeader() {
   const tabs = [
     { id: 'dashboard', label: 'Início', icon: icons.home },
+    { id: 'empresas', label: '🏢 Empresas', icon: '' },
+    { id: 'obras', label: '🚧 Obras', icon: '' },
+    { id: 'consorcios', label: '🤝 Consórcios', icon: '' },
     { id: 'lancamentos', label: 'Contas', icon: icons.dollar },
     { id: 'imoveis', label: 'Imóveis', icon: icons.building.replace('width="24" height="24"', 'width="20" height="20"') },
     { id: 'contratos', label: 'Contratos', icon: icons.file },
@@ -795,11 +805,12 @@ function renderDashboard(d) {
           </div>
           <div class="card rounded-xl p-6 hover-lift">
             <div class="flex items-center justify-between mb-3">
-              <span class="text-xs uppercase tracking-widest text-stone-500 font-semibold">Despesas do mês ${tendenciaDespesa(ind.varDespesa)}</span>
+              <span class="text-xs uppercase tracking-widest text-stone-500 font-semibold">Despesas pagas no mês ${tendenciaDespesa(ind.varDespesa)}</span>
               <span style="color:#8b3a3a">${icons.file}</span>
             </div>
             <div class="titulo-serif text-3xl font-bold num-mono" style="color:#8b3a3a">${formatBRL(ind.totalDespesaMes)}</div>
             <div class="text-xs text-stone-500 mt-1">${MESES[d.mesAtual-1]}/${d.anoAtual} · ano: ${formatBRL(ind.totalDespesaAno)}</div>
+            ${ind.totalAPagarMes ? `<button onclick="setAba('vencimentos')" class="text-xs mt-1 font-semibold hover:underline" style="color:#9a3412">+ ${formatBRL(ind.totalAPagarMes)} ainda a pagar no mês →</button>` : ''}
           </div>
           <div class="card rounded-xl p-6 hover-lift" style="background:${ind.resultadoMes >= 0 ? 'linear-gradient(135deg,#1a4d3a,#2e6b52)' : 'linear-gradient(135deg,#8b3a3a,#a64453)'};color:#fdfbf6">
             <div class="flex items-center justify-between mb-3">
@@ -917,7 +928,7 @@ function renderResumoAlugueis(d) {
       ${item('Faturamento dos aluguéis', mes.total.faturamento, ano.total.faturamento, '#1a4d3a')}
       ${item('Receita (− impostos, cond., IPTU)', mes.total.receita, ano.total.receita, cor(mes.total.receita))}
       ${item('Lucro dos aluguéis', mes.total.lucro, ano.total.lucro, cor(mes.total.lucro), ano.total.margem != null ? ` · margem ${ano.total.margem.toFixed(0)}%` : '')}
-      ${item('Outras despesas', mes.totalOutras, ano.totalOutras, '#8b3a3a', '<br>obras, consórcio, financiamento')}
+      ${item('Outras despesas', mes.totalOutras, ano.totalOutras, '#8b3a3a', '<br>consórcio, financiamento (obras à parte)')}
     </div>
   </div>`;
 }
@@ -1004,7 +1015,7 @@ function renderImoveis(d) {
             </tr>
           </thead>
           <tbody>
-            ${[['aluguel', '🏠 Aluguéis'], ['outros', '📦 Outras despesas (obras, consórcio, financiamento, imóveis vazios)']].map(([grupo, rotulo]) => {
+            ${[['aluguel', '🏠 Aluguéis'], ['obra', '🚧 Obras'], ['outros', '📦 Outras despesas (consórcio, financiamento, imóveis vazios)']].map(([grupo, rotulo]) => {
               const lista = d.imoveisAtivos.filter(im => Financeiro.grupoImovel(im) === grupo);
               if (!lista.length) return '';
               return `<tr style="background:#ede4d3"><td colspan="9" class="px-4 py-2 text-xs uppercase tracking-wider font-bold" style="color:#1a3a2a">${rotulo} · ${lista.length}</td></tr>` + lista.map((im, idx) => {
@@ -1242,11 +1253,12 @@ function renderDespesas(d) {
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div class="card rounded-xl p-6" style="background:linear-gradient(135deg,#8b3a3a,#a64453);color:#fdfbf6">
-          <div class="text-xs uppercase tracking-widest opacity-80 font-semibold mb-2">${temFiltroAtivo() ? 'Total filtrado' : 'Total do mês'} · ${rotuloFiltro(d)}</div>
+          <div class="text-xs uppercase tracking-widest opacity-80 font-semibold mb-2">${temFiltroAtivo() ? 'Total filtrado (pagas e a pagar)' : 'Pago no mês'} · ${rotuloFiltro(d)}</div>
           <div class="titulo-serif text-4xl font-bold num-mono">${formatBRL(temFiltroAtivo() ? totalFiltrado : ind.totalDespesaMes)}</div>
+          ${!temFiltroAtivo() && ind.totalAPagarMes ? `<div class="text-xs opacity-80 mt-1">+ ${formatBRL(ind.totalAPagarMes)} ainda a pagar no mês</div>` : ''}
         </div>
         <div class="card rounded-xl p-6">
-          <div class="text-xs uppercase tracking-widest text-stone-500 font-semibold mb-2">Acumulado do ano · ${d.anoAtual}</div>
+          <div class="text-xs uppercase tracking-widest text-stone-500 font-semibold mb-2">Pago no ano · ${d.anoAtual}</div>
           <div class="titulo-serif text-4xl font-bold num-mono" style="color:#8b3a3a">${formatBRL(ind.totalDespesaAno)}</div>
         </div>
       </div>
@@ -1985,7 +1997,8 @@ function renderModalImovel() {
         </div>
         ${field('Separar no app como', `<select id="im-grupo" class="input">
             <option value="aluguel" ${Financeiro.grupoImovel(im) === 'aluguel' ? 'selected' : ''}>🏠 Aluguel (entra no faturamento e lucro dos aluguéis)</option>
-            <option value="outros" ${Financeiro.grupoImovel(im) === 'outros' ? 'selected' : ''}>📦 Outras despesas (obra, consórcio, financiamento, imóvel vazio)</option>
+            <option value="obra" ${Financeiro.grupoImovel(im) === 'obra' ? 'selected' : ''}>🚧 Obra (página Obras, fora do lucro da empresa)</option>
+            <option value="outros" ${Financeiro.grupoImovel(im) === 'outros' ? 'selected' : ''}>📦 Outras despesas (consórcio, financiamento, imóvel vazio)</option>
           </select>`)}
         ${field('Empresa dona do imóvel', `<input id="im-empresa" class="input" list="lista-empresas" placeholder="Ex.: Explorer" value="${escapeHtml(im.empresa || '')}"/>
           <datalist id="lista-empresas">${[...new Set([...EMPRESAS_CONHECIDAS, ...state.imoveis.map(i => i.empresa).filter(Boolean)])].map(e => `<option value="${escapeHtml(e)}">`).join('')}</datalist>`)}
@@ -2779,13 +2792,43 @@ const Financeiro = (() => {
 
   // Aluguéis × outras despesas. Cada imóvel é "aluguel" (gera renda) ou "outros" (obra, consórcio, financiamento,
   // imóvel ainda sem inquilino...). Imóvel sem o campo preenchido: os aluguéis que a Marô listou em 27/12/2026.
+  // "obra" (29/12/2026): imóvel em obra (La Casa) fica numa página só dele, fora dos aluguéis e do lucro das empresas.
   const ALUGUEIS_PADRAO = /cordoba|lorena|arch|amalfi|ouro verde/;
+  const OBRAS_PADRAO = /la casa/;
   const nomeIgual = (a, b) => semAcento(a).trim() === semAcento(b).trim();
   function grupoImovel(im) {
-    if (im && (im.grupo === 'aluguel' || im.grupo === 'outros')) return im.grupo;
-    return ALUGUEIS_PADRAO.test(semAcento(im && im.nome)) ? 'aluguel' : 'outros';
+    if (im && ['aluguel', 'outros', 'obra'].includes(im.grupo)) return im.grupo;
+    const n = semAcento(im && im.nome);
+    if (OBRAS_PADRAO.test(n)) return 'obra';
+    return ALUGUEIS_PADRAO.test(n) ? 'aluguel' : 'outros';
   }
   const ehCondIptu = d => /condom|iptu/.test(semAcento(d.tipo));
+  // Despesa só conta como gasto depois de paga; o que está pendente aparece à parte como "a pagar".
+  const despesaPaga = d => d.status !== 'pendente';
+  const somaValor = l => r2(l.reduce((s, x) => s + Number(x.valor || 0), 0));
+  // Faturamento → (−) impostos → (−) condomínio e IPTU → = receita → (−) outros custos → = lucro (despesas já filtradas).
+  function linhaResultado(nome, rs, ds) {
+    const faturamento = somaValor(rs);
+    const impostos = somaValor(ds.filter(d => categoriaDespesa(d) === 'desp_impostos'));
+    const condIptu = somaValor(ds.filter(d => categoriaDespesa(d) !== 'desp_impostos' && ehCondIptu(d)));
+    const outrosCustos = somaValor(ds.filter(d => categoriaDespesa(d) !== 'desp_impostos' && !ehCondIptu(d)));
+    const receita = r2(faturamento - impostos - condIptu);
+    const lucro = r2(receita - outrosCustos);
+    return { nome, faturamento, impostos, condIptu, receita, outrosCustos, lucro, margem: faturamento > 0 ? r2(lucro / faturamento * 100) : null };
+  }
+  // Agrupa despesas por um rótulo e soma por tipo (para mostrar "para onde foi o dinheiro").
+  function agruparPorTipo(ds, rotulo) {
+    const grupos = {};
+    for (const d of ds) {
+      const k = rotulo(d);
+      const g = grupos[k] = grupos[k] || { nome: k, total: 0, tipos: {} };
+      const t = String(d.tipo || '').trim() || conta(categoriaDespesa(d)).nome;
+      g.tipos[t] = r2((g.tipos[t] || 0) + Number(d.valor || 0));
+      g.total = r2(g.total + Number(d.valor || 0));
+    }
+    return Object.values(grupos).map(g => ({ ...g, tipos: Object.entries(g.tipos).map(([tipo, valor]) => ({ tipo, valor })).sort((a, b) => b.valor - a.valor) }))
+      .sort((a, b) => b.total - a.total);
+  }
 
   // Faturamento → (−) impostos → (−) condomínio e IPTU → = receita → (−) outros custos do imóvel → = lucro.
   // Tudo que não é de imóvel de aluguel (ou não tem imóvel) cai em "outras despesas".
@@ -2793,39 +2836,111 @@ const Financeiro = (() => {
     const noPeriodo = x => x.ano === ano && (!mes || x.mes === mes);
     const alugueis = imoveis.filter(i => grupoImovel(i) === 'aluguel');
     const doAluguel = nome => alugueis.find(i => nomeIgual(i.nome, nome));
+    const ehObra = nome => imoveis.some(i => grupoImovel(i) === 'obra' && nomeIgual(i.nome, nome));
     const rec = receitas.filter(r => noPeriodo(r) && !ehTerceiros(r, false));
-    const desp = despesas.filter(d => noPeriodo(d) && despesaDaEmpresa(d));
-    const soma = l => r2(l.reduce((s, x) => s + Number(x.valor || 0), 0));
+    const todas = despesas.filter(d => noPeriodo(d) && despesaDaEmpresa(d));
+    const desp = todas.filter(despesaPaga);
+    const pendentes = todas.filter(d => !despesaPaga(d));
+    const soma = somaValor;
 
-    const linha = (nome, rs, ds) => {
-      const faturamento = soma(rs);
-      const impostos = soma(ds.filter(d => categoriaDespesa(d) === 'desp_impostos'));
-      const condIptu = soma(ds.filter(d => categoriaDespesa(d) !== 'desp_impostos' && ehCondIptu(d)));
-      const outrosCustos = soma(ds.filter(d => categoriaDespesa(d) !== 'desp_impostos' && !ehCondIptu(d)));
-      const receita = r2(faturamento - impostos - condIptu);
-      const lucro = r2(receita - outrosCustos);
-      return { nome, faturamento, impostos, condIptu, receita, outrosCustos, lucro, margem: faturamento > 0 ? r2(lucro / faturamento * 100) : null };
-    };
-    const porImovel = alugueis.map(i => linha(i.nome, rec.filter(r => nomeIgual(r.imovel, i.nome)), desp.filter(d => nomeIgual(d.imovel, i.nome))));
+    const porImovel = alugueis.map(i => ({
+      ...linhaResultado(i.nome, rec.filter(r => nomeIgual(r.imovel, i.nome)), desp.filter(d => nomeIgual(d.imovel, i.nome))),
+      aPagar: soma(pendentes.filter(d => nomeIgual(d.imovel, i.nome))),
+    }));
     const somaCampo = (l, k) => r2(l.reduce((s, x) => s + x[k], 0));
     const total = { nome: 'Total', ...Object.fromEntries(['faturamento', 'impostos', 'condIptu', 'receita', 'outrosCustos', 'lucro'].map(k => [k, somaCampo(porImovel, k)])) };
     total.margem = total.faturamento > 0 ? r2(total.lucro / total.faturamento * 100) : null;
+    total.aPagar = somaCampo(porImovel, 'aPagar');
 
-    // Outras despesas: agrupa por imóvel/projeto (ou "Sem imóvel") e mostra os tipos de cada um.
-    const outrasDesp = desp.filter(d => !doAluguel(d.imovel));
-    const outrasRec = rec.filter(r => !doAluguel(r.imovel));
-    const grupos = {};
-    for (const d of outrasDesp) {
-      const k = String(d.imovel || '').trim() || 'Sem imóvel';
-      const g = grupos[k] = grupos[k] || { nome: k, total: 0, tipos: {} };
-      const t = String(d.tipo || '').trim() || conta(categoriaDespesa(d)).nome;
-      g.tipos[t] = r2((g.tipos[t] || 0) + Number(d.valor || 0));
-      g.total = r2(g.total + Number(d.valor || 0));
-    }
-    const outros = Object.values(grupos).map(g => ({ ...g, tipos: Object.entries(g.tipos).map(([tipo, valor]) => ({ tipo, valor })).sort((a, b) => b.valor - a.valor) }))
-      .sort((a, b) => b.total - a.total);
+    // Outras despesas: agrupa por imóvel/projeto (ou "Sem imóvel") e mostra os tipos de cada um. Obras ficam à parte.
+    const outrasDesp = desp.filter(d => !doAluguel(d.imovel) && !ehObra(d.imovel));
+    const outrasRec = rec.filter(r => !doAluguel(r.imovel) && !ehObra(r.imovel));
+    const outros = agruparPorTipo(outrasDesp, d => String(d.imovel || '').trim() || 'Sem imóvel');
     const totalOutras = soma(outrasDesp), receitasOutras = soma(outrasRec);
-    return { porImovel, total, outros, totalOutras, receitasOutras, resultado: r2(total.lucro + receitasOutras - totalOutras) };
+    const totalObras = soma(desp.filter(d => ehObra(d.imovel)));
+    const aPagarOutras = soma(pendentes.filter(d => !doAluguel(d.imovel) && !ehObra(d.imovel)));
+    return { porImovel, total, outros, totalOutras, receitasOutras, totalObras, aPagarOutras, aPagar: soma(pendentes),
+      resultado: r2(total.lucro + receitasOutras - totalOutras) };
+  }
+
+  // Páginas por empresa (pedido do marido da Marô em 29/12/2026): Mille Miglia, Explorer, Pessoa Física e as demais.
+  // Cada lançamento vai para a empresa dona do imóvel; sem imóvel cadastrado, para a empresa do lançamento (extrato do C6).
+  const PAGINAS_EMPRESA = ['Mille Miglia', 'Explorer', 'Pessoa Física'];
+  function nomeEmpresa(e) {
+    const t = String(e || '').trim(), n = semAcento(t);
+    if (!t) return '';
+    if (/^(pf|pessoa fisica|pessoal|cpf)$/.test(n)) return 'Pessoa Física';
+    if (/^(mille ?miglia|milha|mm)( real state)?$/.test(n)) return 'Mille Miglia';
+    if (/^explorer/.test(n)) return 'Explorer';
+    if (/^overseas/.test(n)) return 'Overseas';
+    return t;
+  }
+  function porEmpresa(imoveis, receitas, despesas, { ano, mes }) {
+    const noPeriodo = x => x.ano === ano && (!mes || x.mes === mes);
+    const imDe = nome => imoveis.find(i => nomeIgual(i.nome, nome));
+    const empDe = x => { const im = imDe(x.imovel); return nomeEmpresa((im && im.empresa) || x.empresa) || 'Sem empresa'; };
+    const rec = receitas.filter(r => noPeriodo(r) && !ehTerceiros(r, false));
+    const desp = despesas.filter(d => noPeriodo(d) && despesaDaEmpresa(d));
+    const nomes = [...PAGINAS_EMPRESA];
+    for (const n of [...imoveis.map(i => nomeEmpresa(i.empresa) || 'Sem empresa'), ...rec.map(empDe), ...desp.map(empDe)])
+      if (!nomes.includes(n)) nomes.push(n);
+    return nomes.map(nome => {
+      const seus = imoveis.filter(i => (nomeEmpresa(i.empresa) || 'Sem empresa') === nome);
+      const r = rec.filter(x => empDe(x) === nome), dTodas = desp.filter(x => empDe(x) === nome);
+      const ehObraX = x => { const im = imDe(x.imovel); return !!im && grupoImovel(im) === 'obra'; };
+      const rOp = r.filter(x => !ehObraX(x)), dOp = dTodas.filter(x => !ehObraX(x));
+      const pagas = dOp.filter(despesaPaga), pend = dOp.filter(d => !despesaPaga(d));
+      const imoveisLinhas = seus.filter(i => grupoImovel(i) !== 'obra').map(i => ({
+        ...linhaResultado(i.nome, rOp.filter(x => nomeIgual(x.imovel, i.nome)), pagas.filter(x => nomeIgual(x.imovel, i.nome))),
+        grupo: grupoImovel(i), aPagar: somaValor(pend.filter(x => nomeIgual(x.imovel, i.nome))),
+      }));
+      const foraDeImovel = x => !imDe(x.imovel);
+      const obrasD = dTodas.filter(ehObraX);
+      const receita = somaValor(rOp), despesa = somaValor(pagas);
+      return {
+        nome, imoveis: imoveisLinhas,
+        receita, despesa, lucro: r2(receita - despesa), aPagar: somaValor(pend),
+        margem: receita > 0 ? r2((receita - despesa) / receita * 100) : null,
+        receitaGeral: somaValor(rOp.filter(foraDeImovel)),
+        geral: agruparPorTipo(pagas.filter(foraDeImovel), d => String(d.imovel || '').trim() || 'Sem imóvel'),
+        composicao: agruparPorTipo(pagas, d => String(d.tipo || '').trim() || conta(categoriaDespesa(d)).nome).map(g => ({ tipo: g.nome, valor: g.total })),
+        aPagarLista: agruparPorTipo(pend, d => String(d.imovel || '').trim() || 'Sem imóvel'),
+        obras: somaValor(obrasD.filter(despesaPaga)), obrasAPagar: somaValor(obrasD.filter(d => !despesaPaga(d))),
+        vazia: !seus.length && !r.length && !dTodas.length,
+      };
+    });
+  }
+
+  // Consórcios (pedido de 29/12/2026): tudo que tem "consórcio"/"Embracon" no tipo, no imóvel ou na descrição.
+  // Continuam contando como despesa da empresa; esta é só uma visão à parte, por consórcio.
+  const ehConsorcio = d => /consorcio|embracon/.test(semAcento([d.tipo, d.imovel, d.descricao, d.descricao_banco].join(' ')));
+  function consorcios(imoveis, despesas, { ano, mes }) {
+    const imDe = nome => imoveis.find(i => nomeIgual(i.nome, nome));
+    const empDe = d => { const im = imDe(d.imovel); return nomeEmpresa((im && im.empresa) || d.empresa) || 'Sem empresa'; };
+    const ds = despesas.filter(d => d.ano === ano && (!mes || d.mes === mes) && despesaDaEmpresa(d) && ehConsorcio(d));
+    const rotulo = d => { const t = String(d.tipo || '').trim(), i = String(d.imovel || '').trim(); return /consorcio|embracon/.test(semAcento(i)) || !i ? (t && !/^consorcio$/.test(semAcento(t)) ? `${i || 'Consórcio'} · ${t}` : i || t || 'Consórcio') : `${t || 'Consórcio'} · ${i}`; };
+    const pagos = ds.filter(despesaPaga), pend = ds.filter(d => !despesaPaga(d));
+    const lista = agruparPorTipo(pagos, rotulo);
+    const porEmp = {};
+    for (const d of pagos) porEmp[empDe(d)] = r2((porEmp[empDe(d)] || 0) + Number(d.valor || 0));
+    return { pago: somaValor(pagos), aPagar: somaValor(pend), lista, aPagarLista: agruparPorTipo(pend, rotulo),
+      porEmpresa: Object.entries(porEmp).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor),
+      porMes: Array.from({ length: 12 }, (_, i) => somaValor(pagos.filter(d => d.mes === i + 1))) };
+  }
+
+  // Obras (La Casa...): quanto saiu no período, o que falta pagar e o total gasto desde o começo.
+  function obras(imoveis, despesas, { ano, mes }) {
+    const noPeriodo = x => x.ano === ano && (!mes || x.mes === mes);
+    return imoveis.filter(i => grupoImovel(i) === 'obra').map(i => {
+      const ds = despesas.filter(d => nomeIgual(d.imovel, i.nome) && despesaDaEmpresa(d));
+      const per = ds.filter(noPeriodo);
+      return {
+        nome: i.nome, empresa: nomeEmpresa(i.empresa),
+        gasto: somaValor(per.filter(despesaPaga)), aPagar: somaValor(per.filter(d => !despesaPaga(d))),
+        gastoTotal: somaValor(ds.filter(despesaPaga)), aPagarTotal: somaValor(ds.filter(d => !despesaPaga(d))),
+        tipos: (agruparPorTipo(per.filter(despesaPaga), () => 'x')[0] || { tipos: [] }).tipos,
+      };
+    });
   }
 
   // Parcelas ainda pendentes que já têm uma receita lançada à mão (extrato, robô de cobrança) no mesmo mês.
@@ -2848,7 +2963,8 @@ const Financeiro = (() => {
 
   return { PLANO, NATUREZAS, conta, categoriaDespesa, categoriaReceita, ehTerceiros, despesaDaEmpresa, locacaoNoMes,
     planejarParcelas, parcelasVenda, baixaParcela, contaTerceiros, dre, fluxoCaixa, inadimplencia, comissoes,
-    extratoProprietario, receitaJaLancada, contratosDosImoveis, somarMes, chaveMes, grupoImovel, alugueisEOutros };
+    extratoProprietario, receitaJaLancada, contratosDosImoveis, somarMes, chaveMes, grupoImovel, alugueisEOutros,
+    despesaPaga, nomeEmpresa, porEmpresa, obras, consorcios, ehConsorcio, PAGINAS_EMPRESA };
 })();
 if (typeof module !== 'undefined') module.exports = Financeiro;
 // === FINANCEIRO (fim) ===
@@ -3286,19 +3402,20 @@ function renderAlugueis(d) {
     </details>`).join('');
 
   return `<main class="max-w-7xl mx-auto px-6 py-6"><div class="space-y-6">
-    ${titulo('Aluguéis', `Faturamento e lucro dos imóveis alugados · ${mes ? MESES[mes - 1] + '/' : ''}${ano}. Obras, consórcio, financiamento e imóveis sem inquilino ficam em “Outras despesas”, mais abaixo.`, seletorPeriodo(true))}
+    ${titulo('Aluguéis', `Faturamento e lucro dos imóveis alugados · ${mes ? MESES[mes - 1] + '/' : ''}${ano}. Só despesas já pagas. Consórcio, financiamento e imóveis sem inquilino ficam em “Outras despesas”, mais abaixo; obras têm aba própria.`, seletorPeriodo(true))}
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
       ${cartao('Faturamento dos aluguéis', formatBRL(T.faturamento), `${r.porImovel.length} imóvel(is) de aluguel`)}
       ${cartao('Receita (sem cond. e IPTU)', formatBRL(T.receita), `já sem ${formatBRL(T.impostos)} de impostos`, cor(T.receita))}
       ${cartao('Lucro dos aluguéis', formatBRL(T.lucro), T.margem != null ? `margem ${T.margem.toFixed(1)}%` : '', cor(T.lucro), true)}
-      ${cartao('Outras despesas', formatBRL(r.totalOutras), 'obras, consórcio, financiamento…', '#8b3a3a')}
+      ${cartao('Outras despesas', formatBRL(r.totalOutras), 'consórcio, financiamento… (pagas)', '#8b3a3a')}
     </div>
+    ${r.aPagar || r.totalObras ? `<p class="text-sm text-stone-600">${r.aPagar ? `Ainda a pagar no período (não entra nas contas abaixo): <b class="num-mono" style="color:#9a3412">${formatBRL(r.aPagar)}</b>. ` : ''}${r.totalObras ? `Obras pagas no período, na aba 🚧 Obras: <b class="num-mono">${formatBRL(r.totalObras)}</b>.` : ''}</p>` : ''}
     ${tabela(cab('Imóvel'), linhas, 'Nenhum imóvel marcado como aluguel. Edite o imóvel em Imóveis e escolha “Aluguel”.', 8)}
     <p class="text-xs text-stone-500">Faturamento = tudo que entrou do imóvel no período. Receita = faturamento − impostos − condomínio − IPTU. Lucro = receita − outros custos lançados no imóvel (manutenção, taxa, seguro…). Imposto só entra aqui se a despesa estiver lançada no imóvel; despesa paga direto pelo inquilino não entra.</p>
     ${mensal}
     <div class="flex justify-between items-end flex-wrap gap-4 pt-4">
       <div><h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Outras despesas</h3>
-        <p class="text-sm text-stone-500">Tudo que não é imóvel de aluguel: obras, consórcio, financiamento do carro, imóveis vazios. Clique para ver os tipos.</p></div>
+        <p class="text-sm text-stone-500">Tudo que não é imóvel de aluguel nem obra: consórcio, financiamento do carro, imóveis vazios. Clique para ver os tipos.</p></div>
       <div class="text-right"><div class="text-xs uppercase tracking-widest text-stone-500 font-semibold">Total</div><div class="titulo-serif text-2xl font-bold num-mono" style="color:#8b3a3a">${formatBRL(r.totalOutras)}</div></div>
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${outros || '<p class="text-stone-500 italic">Nenhuma outra despesa no período.</p>'}</div>
@@ -3308,6 +3425,134 @@ function renderAlugueis(d) {
       <div class="flex justify-between"><span>(−) Outras despesas</span><span class="num-mono" style="color:#8b3a3a">− ${formatBRL(r.totalOutras)}</span></div>
       <div class="flex justify-between font-bold pt-2" style="border-top:1px solid #e8dfc9"><span>= Sobra no período</span><span class="num-mono" style="color:${cor(r.resultado)}">${formatBRL(r.resultado)}</span></div>
     </div>
+  </div></main>`;
+}
+
+
+// ---------- EMPRESAS, OBRAS E CONSÓRCIOS (29/12/2026) ----------
+// Uma página por empresa (Mille Miglia, Explorer, Pessoa Física...): receita, despesa paga, lucro e o que ainda falta pagar.
+const corRes = v => v >= 0 ? '#1a4d3a' : '#8b3a3a';
+const vzBRL = (v, c = '#1a4d3a', menos = false) => v ? `<span style="color:${c}">${menos ? '− ' : ''}${formatBRL(v)}</span>` : '<span class="text-stone-300">—</span>';
+const periodoTxt = (ano, mes) => `${mes ? MESES[mes - 1] + '/' : ''}${ano}`;
+const listaTipos = (grupos, cor = '#8b3a3a') => grupos.map(g => `<details class="card rounded-xl p-5">
+    <summary class="flex justify-between items-center cursor-pointer gap-4"><span class="font-semibold" style="color:#1a3a2a">${escapeHtml(g.nome)}</span><span class="num-mono font-bold" style="color:${cor}">${formatBRL(g.total)}</span></summary>
+    <div class="mt-3 space-y-1 text-sm">${g.tipos.map(t => `<div class="flex justify-between gap-4"><span class="text-stone-600">${escapeHtml(t.tipo)}</span><span class="num-mono">${formatBRL(t.valor)}</span></div>`).join('')}</div>
+  </details>`).join('');
+
+function renderEmpresas(d) {
+  const ano = state.relAno, mes = state.relMes || 0;
+  const imoveis = state.imoveis.filter(i => i.status !== 'proprio');
+  const emps = Financeiro.porEmpresa(imoveis, d.receitasAtivas, d.despesasAtivas, { ano, mes }).filter(e => !e.vazia || Financeiro.PAGINAS_EMPRESA.includes(e.nome));
+  const subs = [{ id: 'resumo', label: 'Todas' }, ...emps.map(e => ({ id: e.nome, label: escapeHtml(e.nome) }))];
+  const s = subs.some(x => x.id === state.subEmpresa) ? state.subEmpresa : 'resumo';
+  const abas = `<div class="max-w-7xl mx-auto px-6 pt-6">${abasInternas(subs.map(x => ({ ...x, id: x.id.replace(/'/g, '') })), s.replace(/'/g, ''), 'setSubEmpresa')}</div>`;
+  const nota = `<p class="text-xs text-stone-500">Despesa = só o que já foi pago no período. O que está pendente aparece em “A pagar”. Obras ficam na aba 🚧 Obras e não entram no lucro. Cada conta vai para a empresa dona do imóvel; conta sem imóvel vai para a empresa do extrato do C6.</p>`;
+
+  if (s === 'resumo') {
+    const T = k => emps.reduce((a, e) => a + e[k], 0);
+    const linhas = emps.map(e => td(`<button onclick="setSubEmpresa('${escapeHtml(e.nome).replace(/'/g, '')}')" class="font-semibold hover:underline" style="color:#1a3a2a">${escapeHtml(e.nome)}</button>`)
+      + td(vzBRL(e.receita), 'text-right num-mono') + td(vzBRL(e.despesa, '#8b3a3a'), 'text-right num-mono')
+      + td(`<span style="color:${corRes(e.lucro)}">${formatBRL(e.lucro)}</span>`, 'text-right num-mono font-bold')
+      + td(vzBRL(e.aPagar, '#9a3412'), 'text-right num-mono') + td(vzBRL(e.obras, '#5d4037'), 'text-right num-mono'));
+    linhas.push(td('Total', 'font-bold') + td(formatBRL(T('receita')), 'text-right num-mono font-bold') + td(formatBRL(T('despesa')), 'text-right num-mono font-bold')
+      + td(`<span style="color:${corRes(T('lucro'))}">${formatBRL(T('lucro'))}</span>`, 'text-right num-mono font-bold') + td(formatBRL(T('aPagar')), 'text-right num-mono font-bold') + td(formatBRL(T('obras')), 'text-right num-mono font-bold'));
+    return abas + `<main class="max-w-7xl mx-auto px-6 py-6"><div class="space-y-6">
+      ${titulo('Empresas', `O que cada empresa deu de receita, despesa e lucro · ${periodoTxt(ano, mes)}`, seletorPeriodo(true))}
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        ${cartao('Receita', formatBRL(T('receita')), 'todas as empresas')}
+        ${cartao('Despesas pagas', formatBRL(T('despesa')), 'sem obras', '#8b3a3a')}
+        ${cartao('Lucro', formatBRL(T('lucro')), '', corRes(T('lucro')), true)}
+        ${cartao('A pagar (pendente)', formatBRL(T('aPagar')), 'não entra na despesa', '#9a3412')}
+      </div>
+      ${tabela(th('Empresa') + th('Receita', 'right') + th('Despesas pagas', 'right') + th('Lucro', 'right') + th('A pagar', 'right') + th('Obras', 'right'), linhas, '', 6)}
+      ${nota}
+    </div></main>`;
+  }
+
+  const e = emps.find(x => x.nome.replace(/'/g, '') === s);
+  const linhaIm = x => td(`${escapeHtml(x.nome)}${x.grupo === 'outros' ? ' <span class="text-xs text-stone-400">(sem aluguel)</span>' : ''}`, 'font-semibold')
+    + td(vzBRL(x.faturamento), 'text-right num-mono') + td(vzBRL(x.impostos, '#8b3a3a', true), 'text-right num-mono') + td(vzBRL(x.condIptu, '#8b3a3a', true), 'text-right num-mono')
+    + td(vzBRL(x.outrosCustos, '#8b3a3a', true), 'text-right num-mono') + td(`<span style="color:${corRes(x.lucro)}">${formatBRL(x.lucro)}</span>`, 'text-right num-mono font-bold')
+    + td(vzBRL(x.aPagar, '#9a3412'), 'text-right num-mono');
+  const totGeral = e.geral.reduce((a, g) => a + g.total, 0);
+  const maxComp = Math.max(1, ...e.composicao.map(c => c.valor));
+  const comp = e.composicao.map(c => `<div class="text-sm"><div class="flex justify-between gap-4"><span class="text-stone-700">${escapeHtml(c.tipo)}</span><span class="num-mono font-semibold">${formatBRL(c.valor)} <span class="text-xs text-stone-400">${e.despesa ? (c.valor / e.despesa * 100).toFixed(0) + '%' : ''}</span></span></div>
+      <div class="h-1.5 rounded-full mt-1" style="background:#f0e9da"><div class="h-1.5 rounded-full" style="width:${(c.valor / maxComp * 100).toFixed(1)}%;background:#a64453"></div></div></div>`).join('');
+  return abas + `<main class="max-w-7xl mx-auto px-6 py-6"><div class="space-y-6">
+    ${titulo(`🏢 ${escapeHtml(e.nome)}`, `Receita, despesa e lucro · ${periodoTxt(ano, mes)}`, seletorPeriodo(true))}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      ${cartao('Receita', formatBRL(e.receita), `${e.imoveis.length} imóvel(is)`)}
+      ${cartao('Despesas pagas', formatBRL(e.despesa), 'só o que já saiu', '#8b3a3a')}
+      ${cartao('Lucro', formatBRL(e.lucro), e.margem != null ? `margem ${e.margem.toFixed(1)}%` : '', corRes(e.lucro), true)}
+      ${cartao('A pagar (pendente)', formatBRL(e.aPagar), 'não entra na despesa', '#9a3412')}
+    </div>
+    <h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Imóveis</h3>
+    ${tabela(th('Imóvel') + th('Faturamento', 'right') + th('Impostos', 'right') + th('Cond. + IPTU', 'right') + th('Outros custos', 'right') + th('Lucro', 'right') + th('A pagar', 'right'),
+      e.imoveis.map(linhaIm), `Nenhum imóvel com a empresa “${escapeHtml(e.nome)}”. Em Imóveis, edite o imóvel e preencha “Empresa dona do imóvel”.`, 7)}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="space-y-3">
+        <div class="flex justify-between items-end"><h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Para onde foi o dinheiro</h3><span class="num-mono font-bold" style="color:#8b3a3a">${formatBRL(e.despesa)}</span></div>
+        <div class="card rounded-xl p-5 space-y-3">${comp || '<p class="text-stone-500 italic text-sm">Nenhuma despesa paga no período.</p>'}</div>
+      </div>
+      <div class="space-y-3">
+        <div class="flex justify-between items-end"><h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Fora dos imóveis</h3><span class="num-mono font-bold" style="color:#8b3a3a">${formatBRL(totGeral)}</span></div>
+        <p class="text-xs text-stone-500">Contas pagas sem imóvel cadastrado (geral, consórcio, extrato do C6…).${e.receitaGeral ? ` Entrou também ${formatBRL(e.receitaGeral)} fora dos imóveis.` : ''}</p>
+        ${listaTipos(e.geral) || '<p class="text-stone-500 italic text-sm">Nada no período.</p>'}
+      </div>
+    </div>
+    ${e.aPagarLista.length ? `<div class="space-y-3"><div class="flex justify-between items-end"><h3 class="titulo-serif text-2xl font-bold" style="color:#9a3412">A pagar no período</h3><span class="num-mono font-bold" style="color:#9a3412">${formatBRL(e.aPagar)}</span></div>
+      <p class="text-xs text-stone-500">Contas ainda pendentes. Não contam como despesa até serem pagas.</p>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${listaTipos(e.aPagarLista, '#9a3412')}</div></div>` : ''}
+    ${e.obras || e.obrasAPagar ? `<button onclick="setAba('obras')" class="card rounded-xl p-5 w-full text-left hover-lift flex justify-between"><span>🚧 Obras desta empresa (fora do lucro)${e.obrasAPagar ? ` · ${formatBRL(e.obrasAPagar)} a pagar` : ''}</span><span class="num-mono font-bold" style="color:#5d4037">${formatBRL(e.obras)} →</span></button>` : ''}
+    ${nota}
+  </div></main>`;
+}
+
+// Obras (La Casa...): separado dos aluguéis e do lucro das empresas.
+function renderObras(d) {
+  const ano = state.relAno, mes = state.relMes || 0;
+  const lista = Financeiro.obras(state.imoveis, d.despesasAtivas, { ano, mes });
+  const T = k => lista.reduce((a, o) => a + o[k], 0);
+  const cards = lista.map(o => `<div class="card rounded-xl p-6 space-y-3">
+      <div class="flex justify-between items-start gap-4"><div><div class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">${escapeHtml(o.nome)}</div>${o.empresa ? `<div class="text-xs text-stone-500">🏢 ${escapeHtml(o.empresa)}</div>` : ''}</div>
+        <div class="text-right"><div class="text-xs uppercase tracking-widest text-stone-500 font-semibold">Pago em ${periodoTxt(ano, mes)}</div><div class="titulo-serif text-2xl font-bold num-mono" style="color:#8b3a3a">${formatBRL(o.gasto)}</div></div></div>
+      <div class="grid grid-cols-3 gap-3 text-sm">
+        <div class="rounded-lg p-3" style="background:#f5f1e8"><div class="text-xs text-stone-500">A pagar no período</div><div class="num-mono font-semibold" style="color:#9a3412">${formatBRL(o.aPagar)}</div></div>
+        <div class="rounded-lg p-3" style="background:#f5f1e8"><div class="text-xs text-stone-500">Gasto desde o início</div><div class="num-mono font-semibold">${formatBRL(o.gastoTotal)}</div></div>
+        <div class="rounded-lg p-3" style="background:#f5f1e8"><div class="text-xs text-stone-500">Ainda a pagar (tudo)</div><div class="num-mono font-semibold" style="color:#9a3412">${formatBRL(o.aPagarTotal)}</div></div>
+      </div>
+      ${o.tipos.length ? `<div class="space-y-1 text-sm pt-2" style="border-top:1px solid #e8dfc9">${o.tipos.map(t => `<div class="flex justify-between gap-4"><span class="text-stone-600">${escapeHtml(t.tipo)}</span><span class="num-mono">${formatBRL(t.valor)}</span></div>`).join('')}</div>` : ''}
+    </div>`).join('');
+  return `<main class="max-w-7xl mx-auto px-6 py-6"><div class="space-y-6">
+    ${titulo('🚧 Obras', `Gastos das obras, separados dos aluguéis e do lucro das empresas · ${periodoTxt(ano, mes)}`, seletorPeriodo(true))}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      ${cartao('Pago no período', formatBRL(T('gasto')), `${lista.length} obra(s)`, '#8b3a3a')}
+      ${cartao('A pagar no período', formatBRL(T('aPagar')), 'pendente', '#9a3412')}
+      ${cartao('Gasto desde o início', formatBRL(T('gastoTotal')), 'todas as obras', '#5d4037')}
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">${cards || '<p class="text-stone-500 italic">Nenhum imóvel em obra. Em Imóveis, edite o imóvel e escolha “Obra” em “Separar no app como”.</p>'}</div>
+    <p class="text-xs text-stone-500">Para uma obra aparecer aqui, o imóvel precisa estar como “Obra” em Imóveis (o LA CASA já entra sozinho). Lance os gastos da obra nesse imóvel.</p>
+  </div></main>`;
+}
+
+// Consórcios: quanto se gasta com consórcio, por consórcio, por empresa e mês a mês.
+function renderConsorcios(d) {
+  const ano = state.relAno, mes = state.relMes || 0;
+  const c = Financeiro.consorcios(state.imoveis, d.despesasAtivas, { ano, mes });
+  const anual = mes ? null : c;
+  const meses = anual ? MESES.map((m, i) => ({ m, v: anual.porMes[i] })).filter(x => x.v) : [];
+  return `<main class="max-w-7xl mx-auto px-6 py-6"><div class="space-y-6">
+    ${titulo('🤝 Consórcios', `Quanto foi pago de consórcio · ${periodoTxt(ano, mes)}`, seletorPeriodo(true))}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      ${cartao('Pago de consórcio', formatBRL(c.pago), `${c.lista.length} consórcio(s)`, '#8b3a3a', true)}
+      ${cartao('A pagar (pendente)', formatBRL(c.aPagar), 'parcelas ainda não pagas', '#9a3412')}
+      ${cartao('Por empresa', c.porEmpresa.map(e => `${escapeHtml(e.nome)}: ${formatBRL(e.valor)}`).join('<br>') || '—', '', '#1a3a2a')}
+    </div>
+    <h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Pago por consórcio</h3>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${listaTipos(c.lista) || '<p class="text-stone-500 italic">Nenhum consórcio pago no período.</p>'}</div>
+    ${meses.length ? `<h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">Mês a mês</h3>${tabela(th('Mês') + th('Pago', 'right'), meses.map(x => td(x.m, 'font-semibold') + td(formatBRL(x.v), 'text-right num-mono')), '', 2)}` : ''}
+    ${c.aPagarLista.length ? `<h3 class="titulo-serif text-2xl font-bold" style="color:#9a3412">A pagar no período</h3><div class="grid grid-cols-1 md:grid-cols-2 gap-4">${listaTipos(c.aPagarLista, '#9a3412')}</div>` : ''}
+    <p class="text-xs text-stone-500">Entra aqui toda conta com “consórcio” ou “Embracon” no tipo, no imóvel ou na descrição. O consórcio continua contando como despesa da empresa dona dele.</p>
   </div></main>`;
 }
 
@@ -3510,6 +3755,7 @@ async function gerarParcelas(contratos = state.contratos) {
 window.setSubContratos = s => { state.subContratos = s; render(); };
 window.setSubRel = s => { state.subRel = s; render(); };
 window.setFiltroReceber = s => { state.filtroReceber = s; render(); };
+window.setSubEmpresa = s => { state.subEmpresa = s; render(); };
 window.setRelPeriodo = (k, v) => { if (k === 'mes') state.relMes = Number(v) || 0; else state.relAno = Number(v); render(); };
 window.setRelProprietario = v => { state.relProprietario = v; render(); };
 window.fecharModaisFin = () => { state.modalPessoa = null; state.modalContrato = null; state.modalBaixa = null; render(); };
