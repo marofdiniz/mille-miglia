@@ -222,6 +222,7 @@ async function salvarImovel(im) {
       iptu_pago_por: im.iptu_pago_por, taxa_adm: Number(im.taxa_adm) || 0,
       dia_vencimento: Number(im.dia_vencimento) || 1, status: im.status, obs: im.obs || "",
       empresa: (im.empresa || "").trim(),
+      grupo: im.grupo || "",
       cobranca_auto: !!im.cobranca_auto,
       inquilino_doc: im.inquilino_doc || "", inquilino_whatsapp: im.inquilino_whatsapp || "",
       inquilino_email: im.inquilino_email || "",
@@ -720,6 +721,7 @@ function render() {
   if (state.modalDocumentos) html += renderModalDocumentos();
   if (state.modalGerarRecorrentes) html += renderModalGerarRecorrentes();
   if (state.modalExtrato) html += renderModalExtrato();
+  if (state.modalPlanilha) html += renderModalPlanilha();
   if (state.modalPessoa) html += renderModalPessoa();
   if (state.modalContrato) html += renderModalContrato();
   if (state.modalBaixa) html += renderModalBaixa();
@@ -2159,7 +2161,10 @@ function renderSubAbas() {
     <div class="inline-flex rounded-lg p-1 gap-1 flex-wrap" style="background:#ede4d3">
       ${subs.map(x => `<button onclick="setSubAba('${x.id}')" class="px-4 py-2 rounded-md text-sm font-semibold whitespace-nowrap" style="${state.subAba === x.id ? 'background:#fdfbf6;color:#1a3a2a;box-shadow:0 1px 2px rgba(0,0,0,.08)' : 'color:#5d4037'}">${x.label}${x.extra}</button>`).join('')}
     </div>
-    <button onclick="abrirModalExtrato()" class="px-4 py-2 rounded-lg font-semibold text-sm hover-lift" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0">🏦 Conferir extrato</button>
+    <div class="flex gap-2 flex-wrap">
+      <button onclick="abrirModalPlanilha()" class="px-4 py-2 rounded-lg font-semibold text-sm hover-lift" style="background:#eff6ff;color:#1e3a5f;border:1px solid #bfdbfe">📊 Conferir planilha</button>
+      <button onclick="abrirModalExtrato()" class="px-4 py-2 rounded-lg font-semibold text-sm hover-lift" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0">🏦 Conferir extrato</button>
+    </div>
   </div>`;
 }
 window.fecharModais = () => { state.modalImovel = null; state.modalDespesa = null; state.modalReceita = null; render(); };
@@ -2911,7 +2916,8 @@ const Financeiro = (() => {
   function porEmpresa(imoveis, receitas, despesas, { ano, mes }) {
     const noPeriodo = x => x.ano === ano && (!mes || x.mes === mes);
     const imDe = nome => imoveis.find(i => nomeIgual(i.nome, nome));
-    const empDe = x => { const im = imDe(x.imovel); return nomeEmpresa((im && im.empresa) || x.empresa) || 'Sem empresa'; };
+    // A empresa gravada no lançamento (planilha, extrato do C6) vale antes da do imóvel: o imóvel pode ter mudado de dono no ano.
+    const empDe = x => { const im = imDe(x.imovel); return nomeEmpresa(x.empresa || (im && im.empresa)) || 'Sem empresa'; };
     const rec = receitas.filter(r => noPeriodo(r) && !ehTerceiros(r, false));
     const desp = despesas.filter(d => noPeriodo(d) && despesaDaEmpresa(d));
     const nomes = [...PAGINAS_EMPRESA];
@@ -2949,7 +2955,7 @@ const Financeiro = (() => {
   const ehConsorcio = d => /consorcio|embracon/.test(semAcento([d.tipo, d.imovel, d.descricao, d.descricao_banco].join(' ')));
   function consorcios(imoveis, despesas, { ano, mes }) {
     const imDe = nome => imoveis.find(i => nomeIgual(i.nome, nome));
-    const empDe = d => { const im = imDe(d.imovel); return nomeEmpresa((im && im.empresa) || d.empresa) || 'Sem empresa'; };
+    const empDe = d => { const im = imDe(d.imovel); return nomeEmpresa(d.empresa || (im && im.empresa)) || 'Sem empresa'; };
     const ds = despesas.filter(d => d.ano === ano && (!mes || d.mes === mes) && despesaDaEmpresa(d) && ehConsorcio(d));
     const rotulo = d => { const t = String(d.tipo || '').trim(), i = String(d.imovel || '').trim(); return /consorcio|embracon/.test(semAcento(i)) || !i ? (t && !/^consorcio$/.test(semAcento(t)) ? `${i || 'Consórcio'} · ${t}` : i || t || 'Consórcio') : `${t || 'Consórcio'} · ${i}`; };
     const pagos = ds.filter(despesaPaga), pend = ds.filter(d => !despesaPaga(d));
@@ -2959,6 +2965,62 @@ const Financeiro = (() => {
     return { pago: somaValor(pagos), aPagar: somaValor(pend), lista, aPagarLista: agruparPorTipo(pend, rotulo),
       porEmpresa: Object.entries(porEmp).map(([nome, valor]) => ({ nome, valor })).sort((a, b) => b.valor - a.valor),
       porMes: Array.from({ length: 12 }, (_, i) => somaValor(pagos.filter(d => d.mes === i + 1))) };
+  }
+
+
+  // Conferência com a planilha da financeira (31/12/2026). Cada linha: { ano, mes, imovel, tipo, natureza, valor, empresa, pago_por }.
+  // Compara por imóvel + mês + tipo de conta e devolve o que criar, ajustar e o que sobra no app. Nada é gravado aqui.
+  const CATS_DESPESA = [['Condomínio', /condom/], ['IPTU', /iptu/], ['Taxa de administração', /taxa adm|administra/], ['Internet', /internet/],
+    ['Luz', /luz|energia|enel|concession/], ['Consórcio', /consorcio|embracon|cotas/], ['Financiamento', /financiamento|parcela/],
+    ['Reforma', /reforma|obra/], ['ITBI', /itbi/], ['Custas', /custas|cartorio/], ['Carnê Leão', /carne|leao|darf/]];
+  const categoriaTipo = t => { const n = semAcento(t); const c = CATS_DESPESA.find(([, rx]) => rx.test(n)); return c ? c[0] : 'Outros'; };
+  const tokens = s => semAcento(s).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w && !['apt', 'apto', 'ap', 'de', 'da', 'do', '-'].includes(w));
+  function acharImovel(nome, imoveis) {
+    const exato = imoveis.find(i => nomeIgual(i.nome, nome));
+    if (exato) return exato.nome;
+    const tk = tokens(nome);
+    const cands = imoveis.filter(i => { const ti = tokens(i.nome); return tk.length && tk.every(w => ti.includes(w)); });
+    return cands.length === 1 ? cands[0].nome : null;
+  }
+  function conferirPlanilha(linhas, imoveis, receitas, despesas, mapa = {}) {
+    const nomeApp = n => mapa[n] || acharImovel(n, imoveis) || n;
+    const r2v = v => Math.round(Number(v || 0) * 100) / 100;
+    const grupos = new Map();
+    for (const l of linhas) {
+      const imovel = nomeApp(l.imovel);
+      const cat = l.natureza === 'receita' ? 'Aluguel' : categoriaTipo(l.tipo);
+      const k = [l.ano, l.mes, semAcento(imovel).trim(), l.natureza, cat].join('|');
+      const g = grupos.get(k) || { ano: l.ano, mes: l.mes, imovel, imovelPlanilha: l.imovel, natureza: l.natureza, cat, valor: 0, empresa: l.empresa || '', pago_por: l.pago_por || 'empresa' };
+      g.valor = r2v(g.valor + Number(l.valor || 0));
+      grupos.set(k, g);
+    }
+    const cobertos = new Set([...grupos.values()].map(g => [g.ano, g.mes, semAcento(g.imovel).trim()].join('|')));
+    const chaveDe = (x, natureza) => [x.ano, x.mes, semAcento(x.imovel).trim(), natureza, natureza === 'receita' ? 'Aluguel' : categoriaTipo(x.tipo)].join('|');
+    const doApp = new Map();
+    for (const r of receitas) if (!r.terceiros) { const k = chaveDe(r, 'receita'); doApp.set(k, [...(doApp.get(k) || []), { ...r, colecao: 'receitas' }]); }
+    for (const d of despesas) if (!d.terceiros) { const k = chaveDe(d, 'despesa'); doApp.set(k, [...(doApp.get(k) || []), { ...d, colecao: 'despesas' }]); }
+    const acoes = [];
+    for (const [k, g] of grupos) {
+      const ex = doApp.get(k) || [];
+      const valorApp = r2v(ex.reduce((s, x) => s + Number(x.valor || 0), 0));
+      let acao;
+      if (!ex.length) acao = 'criar';
+      else if (Math.abs(valorApp - g.valor) > 0.01 || ex.length > 1) acao = 'ajustar';
+      else if (nomeEmpresa(ex[0].empresa) !== nomeEmpresa(g.empresa) || (g.natureza === 'despesa' && (ex[0].status === 'pendente' || (ex[0].pago_por === 'inquilino') !== (g.pago_por === 'inquilino')))) acao = 'detalhe';
+      else acao = 'igual';
+      acoes.push({ acao, ...g, valorApp, existentes: ex });
+    }
+    for (const [k, ex] of doApp) {
+      if (grupos.has(k)) continue;
+      const [ano, mes, im] = k.split('|');
+      if (!cobertos.has([ano, mes, im].join('|'))) continue;
+      for (const x of ex) acoes.push({ acao: 'sobra', ano: x.ano, mes: x.mes, imovel: x.imovel, natureza: x.colecao === 'receitas' ? 'receita' : 'despesa',
+        cat: x.colecao === 'receitas' ? 'Aluguel' : (x.tipo || 'Outros'), valor: 0, valorApp: r2v(x.valor), existentes: [x] });
+    }
+    const ordem = { criar: 0, ajustar: 1, sobra: 2, detalhe: 3, igual: 4 };
+    acoes.sort((a, b) => (ordem[a.acao] - ordem[b.acao]) || String(a.imovel).localeCompare(String(b.imovel)) || (a.ano - b.ano) || (a.mes - b.mes));
+    const semImovel = [...new Set(linhas.map(l => l.imovel))].filter(n => !mapa[n] && !acharImovel(n, imoveis) && !/^(geral|consorcio embracon)$/.test(semAcento(n).trim()));
+    return { acoes, semImovel };
   }
 
   // Obras (La Casa...): quanto saiu no período, o que falta pagar e o total gasto desde o começo.
@@ -2997,7 +3059,7 @@ const Financeiro = (() => {
   return { PLANO, NATUREZAS, conta, categoriaDespesa, categoriaReceita, ehTerceiros, despesaDaEmpresa, locacaoNoMes,
     planejarParcelas, parcelasVenda, baixaParcela, contaTerceiros, dre, fluxoCaixa, inadimplencia, comissoes,
     extratoProprietario, receitaJaLancada, contratosDosImoveis, somarMes, chaveMes, grupoImovel, alugueisEOutros,
-    despesaPaga, custoDoInquilino, nomeEmpresa, porEmpresa, obras, consorcios, ehConsorcio, PAGINAS_EMPRESA };
+    despesaPaga, custoDoInquilino, nomeEmpresa, porEmpresa, conferirPlanilha, categoriaTipo, acharImovel, obras, consorcios, ehConsorcio, PAGINAS_EMPRESA };
 })();
 if (typeof module !== 'undefined') module.exports = Financeiro;
 // === FINANCEIRO (fim) ===
@@ -3944,6 +4006,155 @@ window.reabrirParcela = async id => { try { await atualizar('parcelas', id, { st
 
 
 // === TELA DE CONFERIR EXTRATO ===
+
+// ---------- CONFERIR PLANILHA DA FINANCEIRA (31/12/2026) ----------
+// Sobe um CSV (ano;mes;imovel;tipo;natureza;valor;empresa;pago_por), o app mostra o que difere e só grava o que for marcado.
+const ROTULO_ACAO = {
+  criar: ['➕ Falta no app', '#065f46', '#ecfdf5'], ajustar: ['✏️ Valor diferente', '#9a3412', '#fff7ed'], sobra: ['🗑️ Só no app', '#991b1b', '#fef2f2'],
+  detalhe: ['🏢 Empresa / pago', '#1e3a5f', '#eff6ff'], igual: ['✓ Igual', '#5d4037', '#f5f1e8'],
+};
+function lerCsvPlanilha(txt) {
+  const linhas = txt.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  const sep = linhas[0].includes(';') ? ';' : ',';
+  const cab = linhas[0].split(sep).map(c => c.trim().toLowerCase());
+  const pos = n => cab.indexOf(n);
+  for (const c of ['ano', 'mes', 'imovel', 'tipo', 'natureza', 'valor']) if (pos(c) < 0) throw new Error(`A planilha precisa da coluna "${c}".`);
+  return linhas.slice(1).map(l => {
+    const v = l.split(sep);
+    const g = n => (pos(n) >= 0 ? String(v[pos(n)] || '') : '').trim();
+    const num = x => Number(String(x).includes(',') ? String(x).replace(/\./g, '').replace(',', '.') : x);
+    return { ano: Number(g('ano')), mes: Number(g('mes')), imovel: g('imovel'), tipo: g('tipo'), natureza: g('natureza') === 'receita' ? 'receita' : 'despesa',
+      valor: num(g('valor')), empresa: g('empresa'), pago_por: g('pago_por') || 'empresa' };
+  }).filter(l => l.ano && l.mes && l.imovel && l.valor);
+}
+function calcularPlanilha() {
+  const m = state.modalPlanilha;
+  const r = Financeiro.conferirPlanilha(m.linhas, state.imoveis, state.receitas, state.despesas, m.mapa || {});
+  const marc = m.marcadas || {};
+  m.acoes = r.acoes.map((a, i) => ({ ...a, i, marcada: a.acao in marc ? marc[a.acao] : ['criar', 'ajustar', 'detalhe'].includes(a.acao) }));
+  m.semImovel = r.semImovel;
+}
+function renderModalPlanilha() {
+  const m = state.modalPlanilha;
+  const acoes = m.acoes || [];
+  const filtro = m.filtro || 'mudancas';
+  const vis = acoes.filter(a => filtro === 'todas' || (filtro === 'mudancas' ? a.acao !== 'igual' : a.acao === filtro));
+  const cont = k => acoes.filter(a => a.acao === k).length;
+  const marcadas = acoes.filter(a => a.marcada && a.acao !== 'igual');
+  const pill = a => { const [t, c, bg] = ROTULO_ACAO[a.acao]; return `<span class="pill" style="background:${bg};color:${c};border:1px solid ${c}33">${t}</span>`; };
+  const linha = a => `<tr class="border-t" style="border-color:#e8dfc9">
+      <td class="py-2 pr-2">${a.acao === 'igual' ? '' : `<input type="checkbox" ${a.marcada ? 'checked' : ''} onchange="marcarPlanilha(${a.i}, this.checked)"/>`}</td>
+      <td class="py-2 pr-3 whitespace-nowrap">${pill(a)}</td>
+      <td class="py-2 pr-3 num-mono whitespace-nowrap">${MESES[a.mes - 1]}/${a.ano}</td>
+      <td class="py-2 pr-3 font-semibold" style="color:#1a3a2a">${escapeHtml(a.imovel)}</td>
+      <td class="py-2 pr-3">${a.natureza === 'receita' ? '➕ ' : ''}${escapeHtml(a.cat)}${a.pago_por === 'inquilino' ? ' <span class="text-xs text-stone-500">(inquilino paga)</span>' : ''}</td>
+      <td class="py-2 pr-3 text-right num-mono">${a.existentes.length ? formatBRL(a.valorApp) + (a.existentes.length > 1 ? ` <span class="text-xs text-stone-500">(${a.existentes.length} lanç.)</span>` : '') : '—'}</td>
+      <td class="py-2 pr-3 text-right num-mono font-semibold">${a.acao === 'sobra' ? '—' : formatBRL(a.valor)}</td>
+      <td class="py-2 text-xs text-stone-500">${a.acao === 'sobra' ? 'apagar do app' : a.empresa ? escapeHtml(a.empresa) : ''}${a.acao === 'detalhe' && a.existentes[0] ? ` <span class="text-stone-400">(app: ${escapeHtml(a.existentes[0].empresa || 'sem empresa')}${a.existentes[0].status === 'pendente' ? ', pendente' : ''})</span>` : ''}</td>
+    </tr>`;
+  const filtros = [['mudancas', `Diferenças (${acoes.length - cont('igual')})`], ['criar', `Faltam (${cont('criar')})`], ['ajustar', `Valor diferente (${cont('ajustar')})`],
+    ['sobra', `Só no app (${cont('sobra')})`], ['detalhe', `Empresa/pago (${cont('detalhe')})`], ['igual', `Iguais (${cont('igual')})`]];
+  const opcoesIm = state.imoveis.map(i => i.nome).sort();
+  return `<div class="fixed inset-0 modal-overlay z-50 flex items-center justify-center p-4" onclick="if(event.target===this)fecharModalPlanilha()">
+    <div class="card rounded-xl max-w-6xl w-full max-h-[92vh] overflow-y-auto" style="background:#fdfbf6">
+      <div class="flex justify-between items-start p-6 border-b" style="border-color:#e8dfc9">
+        <div><h3 class="titulo-serif text-2xl font-bold" style="color:#1a3a2a">📊 Conferir com a planilha da financeira</h3>
+          <p class="text-sm text-stone-500 mt-1">Suba o arquivo CSV da planilha. O app compara mês a mês, por imóvel e tipo de conta, e mostra o que está diferente. Só muda o que você deixar marcado.</p></div>
+        <button onclick="fecharModalPlanilha()">${icons.x}</button>
+      </div>
+      <div class="p-6 space-y-4">
+        <label class="block rounded-lg p-4 text-center cursor-pointer hover:bg-amber-50" style="border:2px dashed #d4c5a0">
+          <input type="file" accept=".csv,.txt" class="hidden" onchange="onPlanilhaSelecionada(event)"/>
+          <span class="text-sm font-semibold" style="color:#1a4d3a">${m.arquivo ? '📄 ' + escapeHtml(m.arquivo) + ' · trocar arquivo' : '📂 Escolher o CSV da planilha'}</span>
+        </label>
+        ${m.erro ? `<div class="rounded-lg p-3 text-sm" style="background:#fee2e2;color:#991b1b">${escapeHtml(m.erro)}</div>` : ''}
+        ${m.feito ? `<div class="rounded-lg p-3 text-sm" style="background:#ecfdf5;color:#065f46">${escapeHtml(m.feito)}</div>` : ''}
+        ${(m.semImovel || []).length ? `<div class="rounded-lg p-4 text-sm space-y-2" style="background:#fff7ed;color:#9a3412">
+          <div class="font-semibold">Estes nomes da planilha não bateram com nenhum imóvel do app. Escolha o imóvel ou deixe com o nome da planilha:</div>
+          ${m.semImovel.map(n => `<div class="flex items-center gap-2 flex-wrap"><span class="font-semibold" style="min-width:180px">${escapeHtml(n)}</span>
+            <select class="input" style="width:auto" onchange="mapearPlanilha('${escapeHtml(n).replace(/'/g, '')}', this.value)"><option value="">Usar “${escapeHtml(n)}”</option>${opcoesIm.map(o => `<option value="${escapeHtml(o)}" ${(m.mapa || {})[n] === o ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select></div>`).join('')}
+        </div>` : ''}
+        ${acoes.length ? `
+          <div class="flex gap-2 flex-wrap">${filtros.map(([k, t]) => `<button onclick="filtrarPlanilha('${k}')" class="px-3 py-1.5 rounded-md text-xs font-semibold" style="${filtro === k ? 'background:#1a4d3a;color:#fdfbf6' : 'background:#f5f1e8;color:#5d4037'}">${t}</button>`).join('')}</div>
+          <p class="text-xs text-stone-500">“Só no app” são lançamentos que existem no app para o mesmo imóvel e mês mas não estão na planilha (duplicados, contas pendentes antigas…). Vêm desmarcados: marque os que devem ser apagados. Ao aplicar, as contas da planilha ficam como pagas e com a empresa da planilha.</p>
+          <div class="overflow-x-auto"><table class="w-full text-sm">
+            <thead><tr class="text-left text-xs uppercase tracking-wider" style="color:#5d4037"><th class="py-2 pr-2"><input type="checkbox" onchange="marcarTodasPlanilha(this.checked)"/></th><th class="py-2 pr-3">O quê</th><th class="py-2 pr-3">Mês</th><th class="py-2 pr-3">Imóvel</th><th class="py-2 pr-3">Conta</th><th class="py-2 pr-3 text-right">No app</th><th class="py-2 pr-3 text-right">Planilha</th><th class="py-2">Empresa</th></tr></thead>
+            <tbody>${vis.map(linha).join('') || '<tr><td colspan="8" class="py-4 text-stone-500 italic">Nada aqui.</td></tr>'}</tbody>
+          </table></div>` : ''}
+      </div>
+      <div class="flex justify-end gap-3 p-6 border-t sticky bottom-0" style="border-color:#e8dfc9;background:#fdfbf6">
+        <button onclick="fecharModalPlanilha()" class="px-5 py-2 rounded-md text-sm font-semibold text-stone-700 hover:bg-stone-100">Fechar</button>
+        ${marcadas.length ? `<button onclick="aplicarPlanilha()" ${m.salvando ? 'disabled' : ''} class="px-5 py-2 rounded-md text-sm font-semibold text-amber-50" style="background:#1a4d3a">${m.salvando ? 'Gravando… ' + (m.progresso || '') : `✓ Aplicar ${marcadas.length} mudança(s)`}</button>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+window.abrirModalPlanilha = () => { state.modalPlanilha = { linhas: [], mapa: {} }; render(); };
+window.fecharModalPlanilha = () => { state.modalPlanilha = null; render(); };
+window.onPlanilhaSelecionada = async (event) => {
+  const f = event.target.files[0];
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let txt = new TextDecoder('utf-8').decode(buf);
+  if (txt.includes('\uFFFD')) txt = new TextDecoder('iso-8859-1').decode(buf);
+  try {
+    const linhas = lerCsvPlanilha(txt);
+    if (!linhas.length) throw new Error('Não encontrei linhas com valor nesse arquivo.');
+    state.modalPlanilha = { arquivo: f.name, linhas, mapa: {} };
+    calcularPlanilha();
+  } catch (e) { state.modalPlanilha = { arquivo: f.name, linhas: [], erro: e.message }; }
+  render();
+};
+window.mapearPlanilha = (nome, imovel) => { const m = state.modalPlanilha; if (imovel) m.mapa[nome] = imovel; else delete m.mapa[nome]; calcularPlanilha(); m.semImovel = Object.keys(m.mapa).concat(m.semImovel).filter((v, i, a) => a.indexOf(v) === i); render(); };
+window.filtrarPlanilha = k => { state.modalPlanilha.filtro = k; render(); };
+window.marcarPlanilha = (i, v) => { const a = state.modalPlanilha.acoes.find(x => x.i === i); if (a) a.marcada = v; render(); };
+window.marcarTodasPlanilha = v => {
+  const m = state.modalPlanilha, f = m.filtro || 'mudancas';
+  m.acoes.filter(a => a.acao !== 'igual' && (f === 'todas' || (f === 'mudancas' ? true : a.acao === f))).forEach(a => { a.marcada = v; });
+  render();
+};
+window.aplicarPlanilha = async () => {
+  const m = state.modalPlanilha;
+  const itens = m.acoes.filter(a => a.marcada && a.acao !== 'igual');
+  if (!confirm(`Gravar ${itens.length} mudança(s) no app? Isso vale para todos que usam o app.`)) return;
+  m.salvando = true; render();
+  const fb = window.firebaseDB;
+  const agora = new Date().toISOString();
+  let feitos = 0;
+  try {
+    for (const a of itens) {
+      const col = a.natureza === 'receita' ? 'receitas' : 'despesas';
+      const base = a.natureza === 'receita'
+        ? { empresa: a.empresa || '', origem_planilha: agora }
+        : { empresa: a.empresa || '', pago_por: a.pago_por === 'inquilino' ? 'inquilino' : 'empresa', status: 'pago', origem_planilha: agora };
+      if (a.acao === 'criar') {
+        const novo = a.natureza === 'receita'
+          ? { imovel: a.imovel, mes: a.mes, ano: a.ano, valor: a.valor, categoria: 'rec_aluguel', origem: 'planilha', ...base }
+          : { imovel: a.imovel, tipo: a.cat, mes: a.mes, ano: a.ano, dia_venc: 1, valor: a.valor, recorrente: false, origem: 'planilha', ...base };
+        await fb.addDoc(fb.collection(fb.db, col), novo);
+      } else if (a.acao === 'ajustar') {
+        const [primeiro, ...resto] = a.existentes;
+        await atualizar(col, primeiro.id, { ...base, valor: a.valor, valor_antes_planilha: Number(primeiro.valor) || 0 });
+        for (const x of resto) await apagar(col, x.id);
+      } else if (a.acao === 'detalhe') {
+        await atualizar(col, a.existentes[0].id, base);
+      } else if (a.acao === 'sobra') {
+        await apagar(a.existentes[0].colecao, a.existentes[0].id);
+      }
+      feitos++;
+      if (feitos % 10 === 0) { m.progresso = `${feitos}/${itens.length}`; render(); }
+    }
+    m.salvando = false;
+    await carregarDados();
+    state.modalPlanilha = { ...m, marcadas: {}, feito: `${feitos} mudança(s) gravada(s). A lista abaixo já mostra a comparação de novo.` };
+    calcularPlanilha();
+  } catch (e) {
+    m.salvando = false;
+    m.erro = `Parou depois de ${feitos} mudança(s): ${e.message}. Pode subir o arquivo de novo para continuar de onde parou.`;
+  }
+  render();
+};
+
 function renderModalExtrato() {
   const m = state.modalExtrato;
   const linhas = m.linhas || [];
