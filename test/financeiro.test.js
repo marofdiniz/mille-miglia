@@ -202,3 +202,35 @@ test("condomínio e IPTU que o inquilino paga (marcado no imóvel) não desconta
   assert.strictEqual(F.custoDoInquilino({ imovel: "Lorena", tipo: "Condomínio" }, im), false);
   assert.strictEqual(F.custoDoInquilino({ imovel: "Lorena", tipo: "Condomínio", pago_por: "inquilino" }, im), true);
 });
+
+test("conferir planilha: cria o que falta, ajusta valor, junta duplicados, aponta o que sobra e acha o imóvel pelo nome", () => {
+  const imoveis = [{ nome: "Vila Amalfi APT 44" }, { nome: "Lorena" }, { nome: "ARCH VILA MARIANA" }, { nome: "Kesington" }, { nome: "Kesington Park" }];
+  assert.strictEqual(F.acharImovel("Vila Amalfi 44", imoveis), "Vila Amalfi APT 44");
+  assert.strictEqual(F.acharImovel("Arch", imoveis), "ARCH VILA MARIANA");
+  assert.strictEqual(F.acharImovel("Kesington Park", imoveis), "Kesington Park");
+  assert.strictEqual(F.categoriaTipo("(-) Luz (déb. Autom)"), "Luz");
+  const linhas = [
+    { ano: 2026, mes: 11, imovel: "Lorena", tipo: "Aluguel", natureza: "receita", valor: 5000, empresa: "Mille Miglia" },
+    { ano: 2026, mes: 11, imovel: "Lorena", tipo: "Condomínio", natureza: "despesa", valor: 1996.21, empresa: "Mille Miglia" },
+    { ano: 2026, mes: 11, imovel: "Lorena", tipo: "Internet", natureza: "despesa", valor: 104.9, empresa: "Mille Miglia" },
+    { ano: 2026, mes: 11, imovel: "Vila Amalfi 44", tipo: "IPTU", natureza: "despesa", valor: 832.48, empresa: "Mille Miglia" },
+    { ano: 2026, mes: 11, imovel: "Veículos", tipo: "Financiamento", natureza: "despesa", valor: 6063.03, empresa: "Pessoa Física" },
+  ];
+  const receitas = [{ id: "r1", ano: 2026, mes: 11, imovel: "Lorena", valor: 5000, empresa: "Mille Miglia" }];
+  const despesas = [
+    { id: "d1", ano: 2026, mes: 11, imovel: "Lorena", tipo: "Condomínio", valor: 1900, status: "pago" },
+    { id: "d2", ano: 2026, mes: 11, imovel: "Lorena", tipo: "Internet", valor: 52.45, status: "pago" },
+    { id: "d3", ano: 2026, mes: 11, imovel: "Lorena", tipo: "Internet", valor: 52.45, status: "pago" },
+    { id: "d4", ano: 2026, mes: 11, imovel: "Lorena", tipo: "Seguro incêndio", valor: 999999, status: "pendente" },
+    { id: "d5", ano: 2026, mes: 11, imovel: "Vila Amalfi APT 44", tipo: "IPTU 2026", valor: 832.48, status: "pendente", empresa: "Mille Miglia" },
+    { id: "d6", ano: 2026, mes: 10, imovel: "Lorena", tipo: "Seguro", valor: 50, status: "pago" },
+  ];
+  const r = F.conferirPlanilha(linhas, imoveis, receitas, despesas);
+  const por = k => r.acoes.filter(a => a.acao === k);
+  assert.deepStrictEqual(por("criar").map(a => [a.imovel, a.cat]), [["Veículos", "Financiamento"]]);
+  assert.deepStrictEqual(por("ajustar").map(a => [a.cat, a.valorApp, a.valor, a.existentes.length]), [["Condomínio", 1900, 1996.21, 1], ["Internet", 104.9, 104.9, 2]]);
+  assert.deepStrictEqual(por("sobra").map(a => a.existentes[0].id), ["d4"]); // outubro não está na planilha: fica de fora
+  assert.deepStrictEqual(por("detalhe").map(a => a.existentes[0].id), ["d5"]); // pendente → pago
+  assert.deepStrictEqual(por("igual").map(a => a.cat), ["Aluguel"]);
+  assert.deepStrictEqual(r.semImovel, ["Veículos"]);
+});
